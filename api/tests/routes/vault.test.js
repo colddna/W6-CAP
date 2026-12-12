@@ -71,6 +71,32 @@ describe('auth', () => {
   });
 });
 
+describe('rate limits', () => {
+  test('the 6th login attempt in a minute is blocked with 429', async () => {
+    const tries = [];
+    for (let i = 0; i < 6; i++) {
+      tries.push((await request(app).post('/api/auth/login').send({ email: 'x@example.com', password: 'wrong-pass' })).status);
+    }
+    expect(tries).toEqual([401, 401, 401, 401, 401, 429]);
+  });
+
+  test('the 6th signup attempt in a minute is blocked, even when the attempts are invalid', async () => {
+    const tries = [];
+    for (let i = 0; i < 6; i++) {
+      tries.push((await request(app).post('/api/auth/signup').send({ email: 'bad', password: 'x', name: 'x' })).status);
+    }
+    expect(tries).toEqual([400, 400, 400, 400, 400, 429]);
+  });
+
+  test('login and signup count separately', async () => {
+    for (let i = 0; i < 5; i++) {
+      await request(app).post('/api/auth/login').send({ email: 'x@example.com', password: 'wrong-pass' });
+    }
+    const signup = await request(app).post('/api/auth/signup').send({ email: 'ok@example.com', password: 'password123', name: 'Ok' });
+    expect(signup.status).toBe(201);
+  });
+});
+
 describe('topics', () => {
   test('create, rename and delete a topic; deleting removes its entries', async () => {
     const { auth } = await signUp();

@@ -15,9 +15,10 @@ services:
     envVars:
       - key: NODE_VERSION
         value: "22"
-      # Requests reach the app through Render's proxy; see app.js.
-      - key: TRUST_PROXY
-        value: "1"
+      # Requests pass through 3 proxies (Cloudflare, load balancer, local proxy); see app.js.
+      # The app also defaults to 3 on Render when this is missing.
+      - key: TRUST_PROXY_HOPS
+        value: "3"
       - key: DB_NAME
         value: code-vault
       # A new random secret for production, different from the one in your local .env.

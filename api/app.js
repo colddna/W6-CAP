@@ -11,11 +11,19 @@ import publicRouter from './routes/public.js';
 // so tests can import it and send requests straight to it with Supertest.
 const app = express();
 
-// On Render (and most hosts) requests arrive through a proxy. Trusting one proxy hop makes
-// req.ip the visitor's real address, so the login/signup rate limits apply per visitor
-// instead of to everyone at once. Off locally, where there is no proxy.
-if (process.env.TRUST_PROXY) {
-  app.set('trust proxy', Number(process.env.TRUST_PROXY) || 1);
+// Which address counts as "the visitor" for the login/signup rate limits.
+// On Render a request passes through 3 proxies before reaching the app:
+//   visitor → Cloudflare → Render load balancer → local proxy → app
+// and each one adds the address it got the request from to X-Forwarded-For.
+// Trusting exactly 3 hops makes req.ip the visitor's real address:
+// - trusting 1 hop picked the load balancer, and several of those take turns, so
+//   attempts were split across counters and the limit never triggered;
+// - a visitor who forges X-Forwarded-For only adds to the left of the list, past the
+//   3 trusted hops, so they can't pick their own address to dodge the limit.
+// Set TRUST_PROXY_HOPS to override; Render sets RENDER=true on its servers. Off locally.
+const proxyHops = Number(process.env.TRUST_PROXY_HOPS) || (process.env.RENDER ? 3 : 0);
+if (proxyHops > 0) {
+  app.set('trust proxy', proxyHops);
 }
 
 if (process.env.NODE_ENV !== 'test') {
@@ -40,21 +48,6 @@ app.get('/', (req, res) => {
     status: 'ok',
     website: process.env.SITE_URL ?? 'https://w6-cap.vercel.app',
     try: ['/api/health', '/api/public/topics', '/api/public/entries/search?q=jwt'],
-  });
-});
-
-// TEMPORARY (rate-limit audit): shows how Render forwards the caller's own IP.
-// Returns only the requester's own request details. Removed in the next commit.
-app.get('/api/debug/ip', (req, res) => {
-  const h = req.headers;
-  res.json({
-    ip: req.ip,
-    ips: req.ips,
-    xForwardedFor: h['x-forwarded-for'] ?? null,
-    trueClientIp: h['true-client-ip'] ?? null,
-    cfConnectingIp: h['cf-connecting-ip'] ?? null,
-    xRealIp: h['x-real-ip'] ?? null,
-    remoteAddress: req.socket.remoteAddress,
   });
 });
 
