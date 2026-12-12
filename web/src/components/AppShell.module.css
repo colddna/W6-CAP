@@ -1,0 +1,93 @@
+.shell {
+  display: flex;
+  min-height: 100vh;
+}
+
+.content {
+  flex: 1;
+  min-width: 0;
+  margin-left: var(--panel-width);
+}
+
+.main {
+  max-width: 980px;
+  margin: 0 auto;
+  padding: 32px 32px 64px;
+}
+
+.guestBanner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  padding: 10px 32px;
+  background: var(--accent-soft);
+  border-bottom: 1px solid var(--border);
+  font-size: 14px;
+  font-weight: 500;
+}
+
+.mobileBar {
+  display: none;
+}
+
+.backdrop {
+  display: none;
+}
+
+.splash {
+  display: grid;
+  place-items: center;
+  min-height: 100vh;
+  color: var(--muted);
+}
+
+.authPage {
+  display: grid;
+  place-items: center;
+  min-height: 100vh;
+  padding: 24px;
+}
+
+/* Phones and small tablets: the panel slides in from the left. It stays mounted while
+   hidden, so search and open topics are kept. */
+@media (max-width: 860px) {
+  .content {
+    margin-left: 0;
+  }
+
+  .main {
+    padding: 20px 16px 48px;
+  }
+
+  .guestBanner {
+    padding: 10px 16px;
+  }
+
+  .mobileBar {
+    position: sticky;
+    top: 0;
+    z-index: 5;
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    padding: 10px 16px;
+    background: var(--surface);
+    border-bottom: 1px solid var(--border);
+  }
+
+  .mobileLogo {
+    font-weight: 800;
+    color: var(--text);
+    text-decoration: none;
+  }
+
+  .shell[data-panel-open="true"] .backdrop {
+    display: block;
+    position: fixed;
+    inset: 0;
+    z-index: 19;
+    background: rgb(0 0 0 / 0.45);
+  }
+}
