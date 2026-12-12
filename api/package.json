@@ -4,6 +4,9 @@
   "description": "Express + MongoDB API for Code Vault",
   "type": "module",
   "main": "server.js",
+  "engines": {
+    "node": ">=22"
+  },
   "scripts": {
     "start": "node --env-file-if-exists=.env server.js",
     "dev": "nodemon --exec \"node --env-file-if-exists=.env server.js\"",

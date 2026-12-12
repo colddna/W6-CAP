@@ -11,6 +11,13 @@ import publicRouter from './routes/public.js';
 // so tests can import it and send requests straight to it with Supertest.
 const app = express();
 
+// On Render (and most hosts) requests arrive through a proxy. Trusting one proxy hop makes
+// req.ip the visitor's real address, so the login/signup rate limits apply per visitor
+// instead of to everyone at once. Off locally, where there is no proxy.
+if (process.env.TRUST_PROXY) {
+  app.set('trust proxy', Number(process.env.TRUST_PROXY) || 1);
+}
+
 if (process.env.NODE_ENV !== 'test') {
   app.use(morgan('dev'));
 }
