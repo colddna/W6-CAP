@@ -379,7 +379,7 @@ router.get('/entries/:id', async (req, res) => {
 });
 
 // scripts/seedShowcase.js
-await User.create({ email: 'showcase@code-vault.invalid', name: 'Showcase',
+await User.create({ email: 'example@example.com', name: 'Showcase',
   role: 'showcase', password: crypto.randomBytes(32).toString('hex') });`,
   },
   {
@@ -480,8 +480,8 @@ const topicsOf = async (auth) => (await request(app).get('/api/topics').set('Aut
 const addEntry = (auth, fields) => request(app).post('/api/entries').set('Authorization', auth).send(fields);
 
 test("you cannot read, edit or delete someone else's entry", async () => {
-  const me = await signUp('me@example.com');
-  const them = await signUp('them@example.com');
+  const me = await signUp('example@example.com');
+  const them = await signUp('example2@example.com');
   const [topic] = await topicsOf(them.auth);
   const theirs = await addEntry(them.auth, { title: 'Secret', code: 'x', topicId: topic._id });
   const url = '/api/entries/' + theirs.body._id;
