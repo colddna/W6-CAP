@@ -6,8 +6,8 @@ Code Vault is a web app for saving what you learn while coding with AI. Each ent
 
 It's built for students who learn by prompting: the code is only half the lesson, and the prompt that got you there is the other half.
 
-- **Live site:** _coming soon_
-- **API:** _coming soon_
+- **Live site:** https://w6-cap.vercel.app (click **Continue as guest** to look around without an account)
+- **API:** https://code-vault-api.onrender.com/api/health (free Render plan: the first request after a quiet spell takes about 30–50 seconds while the server wakes up)
 
 ## Features
 
