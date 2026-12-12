@@ -36,7 +36,8 @@ const entrySchema = new mongoose.Schema(
       default: '',
     },
     tags: {
-      type: [String],
+      // Each tag is short: 30 characters at most.
+      type: [{ type: String, maxlength: [30, 'Each tag must be 30 characters or fewer'] }],
       default: [],
       validate: {
         validator: (tags) => tags.length <= 10,

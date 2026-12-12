@@ -11,6 +11,8 @@ const userSchema = new mongoose.Schema(
       unique: true,
       lowercase: true,
       trim: true,
+      // 254 is the longest an email address can be (RFC 5321).
+      maxlength: [254, 'Email must be 254 characters or fewer'],
     },
     // Stored as a bcrypt hash by the pre-save hook below, never as plain text.
     password: {
@@ -22,6 +24,7 @@ const userSchema = new mongoose.Schema(
       type: String,
       required: [true, 'Name is required'],
       trim: true,
+      maxlength: [60, 'Name must be 60 characters or fewer'],
     },
     role: {
       type: String,

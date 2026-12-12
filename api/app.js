@@ -10,6 +10,8 @@ import publicRouter from './routes/public.js';
 // Builds the Express app without connecting to MongoDB or listening on a port,
 // so tests can import it and send requests straight to it with Supertest.
 const app = express();
+// Don't advertise the framework: Express adds "X-Powered-By: Express" to every response by default.
+app.disable('x-powered-by');
 
 // Which address counts as "the visitor" for the login/signup rate limits.
 // On Render a request passes through 3 proxies before reaching the app:

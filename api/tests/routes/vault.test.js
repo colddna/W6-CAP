@@ -110,6 +110,62 @@ describe('tampered tokens', () => {
   });
 });
 
+describe('oversized input', () => {
+  const big = (n) => 'x'.repeat(n);
+
+  test('a request body over 200 KB is refused with 413', async () => {
+    const { token } = await signUp();
+    const res = await request(app)
+      .post('/api/entries')
+      .set('Authorization', `Bearer ${token}`)
+      .send({ title: 't', code: big(250 * 1024) });
+    expect(res.status).toBe(413);
+    expect(res.body).toEqual({ error: 'Request body too large' });
+  });
+
+  test('signup refuses a huge name, email or password and saves nothing', async () => {
+    const cases = [
+      [{ name: big(61) }, 'Name must be 60 characters or fewer'],
+      [{ email: `${big(250)}@example.com` }, 'Email must be 254 characters or fewer'],
+      [{ password: big(73) }, 'Password must be 72 characters or fewer'],
+      [{ name: big(150 * 1024) }, 'Name must be 60 characters or fewer'],
+    ];
+    for (const [override, error] of cases) {
+      const res = await request(app)
+        .post('/api/auth/signup')
+        .send({ name: 'Big', email: 'big@example.com', password: 'password123', ...override });
+      expect(res.status).toBe(400);
+      expect(res.body).toEqual({ error });
+    }
+    expect(await User.countDocuments()).toBe(0);
+  });
+
+  test('login with an over-long password is refused like a wrong password', async () => {
+    await signUp('long@example.com');
+    const res = await request(app)
+      .post('/api/auth/login')
+      .send({ email: 'long@example.com', password: 'password123' + big(100) });
+    expect(res.status).toBe(401);
+    expect(res.body).toEqual({ error: 'Invalid email or password' });
+  });
+
+  test('a tag over 30 characters is refused', async () => {
+    const { token, auth } = await signUp();
+    const [topic] = await topicsOf(auth);
+    const res = await request(app)
+      .post('/api/entries')
+      .set('Authorization', `Bearer ${token}`)
+      .send({ title: 't', code: 'c', topicId: topic._id, tags: ['ok', big(31)] });
+    expect(res.status).toBe(400);
+    expect(res.body).toEqual({ error: 'Each tag must be 30 characters or fewer' });
+  });
+
+  test('responses do not advertise the server framework', async () => {
+    const res = await request(app).get('/api/health');
+    expect(res.headers['x-powered-by']).toBeUndefined();
+  });
+});
+
 describe('rate limits', () => {
   test('the 6th login attempt in a minute is blocked with 429', async () => {
     const tries = [];

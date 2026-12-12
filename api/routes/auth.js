@@ -52,6 +52,9 @@ const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 // Same message for "no such user" and "wrong password", so a caller can't tell which emails are registered.
 const INVALID_LOGIN = 'Invalid email or password';
 
+// bcrypt ignores everything after a password's first 72 bytes.
+const MAX_PASSWORD_BYTES = 72;
+
 // A real bcrypt hash (cost 10) to compare against when the email isn't found. This makes a
 // missing user take as long as a wrong password, so response time doesn't reveal the difference.
 const DUMMY_HASH = bcrypt.hashSync('dummy-password-never-matches', 10);
@@ -74,6 +77,18 @@ router.post('/signup', signupLimiter, async (req, res) => {
   }
   if (password.length < 8) {
     return res.status(400).json({ error: 'Password must be at least 8 characters' });
+  }
+  // Size caps, so nobody can store huge junk in the database through signup (no login needed).
+  // bcrypt only uses a password's first 72 bytes: longer ones would be silently cut, so two
+  // passwords that start the same would both work. Refuse them instead.
+  if (Buffer.byteLength(password) > MAX_PASSWORD_BYTES) {
+    return res.status(400).json({ error: 'Password must be 72 characters or fewer' });
+  }
+  if (cleanEmail.length > 254) {
+    return res.status(400).json({ error: 'Email must be 254 characters or fewer' });
+  }
+  if (cleanName.length > 60) {
+    return res.status(400).json({ error: 'Name must be 60 characters or fewer' });
   }
 
   try {
@@ -114,6 +129,11 @@ router.post('/login', loginLimiter, async (req, res) => {
   const { email, password } = req.body ?? {};
   if (typeof email !== 'string' || typeof password !== 'string' || !email.trim() || !password) {
     return res.status(400).json({ error: 'Email and password are required' });
+  }
+  // Signup never allows more than 72 bytes, so a longer password can't be right. Answer like any
+  // wrong password, without hashing it (bcrypt would only look at its first 72 bytes anyway).
+  if (Buffer.byteLength(password) > MAX_PASSWORD_BYTES) {
+    return res.status(401).json({ error: INVALID_LOGIN });
   }
 
   try {

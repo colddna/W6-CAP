@@ -29,6 +29,9 @@ function pickEntryFields(body = {}) {
       return { error: 'tags must be a list of words' };
     }
     fields.tags = [...new Set(raw.map((t) => t.trim().toLowerCase()).filter(Boolean))];
+    if (fields.tags.some((t) => t.length > 30)) {
+      return { error: 'Each tag must be 30 characters or fewer' };
+    }
   }
 
   // Week may be blank (no week), or a whole number.

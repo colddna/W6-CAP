@@ -63,12 +63,12 @@ export function AuthForm({ mode }: { mode: "login" | "signup" }) {
         {isSignup && (
           <label>
             Name
-            <input value={name} onChange={(e) => setName(e.target.value)} autoComplete="name" />
+            <input value={name} onChange={(e) => setName(e.target.value)} autoComplete="name" maxLength={60} />
           </label>
         )}
         <label>
           Email
-          <input type="email" value={email} onChange={(e) => setEmail(e.target.value)} autoComplete="email" />
+          <input type="email" value={email} onChange={(e) => setEmail(e.target.value)} autoComplete="email" maxLength={254} />
         </label>
         <label>
           Password
@@ -76,9 +76,10 @@ export function AuthForm({ mode }: { mode: "login" | "signup" }) {
             type="password"
             value={password}
             onChange={(e) => setPassword(e.target.value)}
+            maxLength={72}
             autoComplete={isSignup ? "new-password" : "current-password"}
           />
-          {isSignup && <span className={styles.hint}>At least 8 characters</span>}
+          {isSignup && <span className={styles.hint}>8 to 72 characters</span>}
         </label>
 
         {error && (
