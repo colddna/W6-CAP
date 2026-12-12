@@ -1,163 +1,58 @@
 # Code Vault
 
-**Everything I learned in the course, the code, and the prompts that produced it.**
+**A personal library for code you got from AI, saved together with the prompt that produced it.**
 
-Code Vault is a web app for saving what you learn while coding with AI. Each entry holds a code snippet, the prompt that produced it, and a note on what it does and when to use it. Entries are grouped into topics like EXPO, ASTRO and NEXT.JS, and a ranked search finds anything across all of them.
+When you build with an AI assistant, the code is only half of what's worth keeping. The other half is the prompt that got you there. Code Vault saves both side by side, sorted into topics, so a month later you can find the snippet *and* remember how to ask for it again.
 
-It's built for students who learn by prompting: the code is only half the lesson, and the prompt that got you there is the other half.
+**[Try it live →](https://w6-cap.vercel.app)** No account needed: click **Continue as guest** to browse a sample vault.
 
-- **Live site:** https://w6-cap.vercel.app (click **Continue as guest** to look around without an account)
-- **API:** https://code-vault-api.onrender.com/api/health (free Render plan: the first request after a quiet spell takes about 30–50 seconds while the server wakes up)
+---
 
-## Features
+## What you can do with it
 
-- **Accounts.** Sign up and log in with email and password (bcrypt + JWT). Every user sees only their own topics and entries.
-- **Starter topics.** New accounts start with EXPO, ASTRO and NEXT.JS, and you can add more.
-- **Full CRUD.**
-  - Topics: create, rename, delete. Deleting a topic also removes its entries, after a warning.
-  - Entries: create, view, edit, delete.
-- **Knowledge Panel.** A sidebar on every page with search and the topic list. It's part of the root layout, so it never reloads: your search text, results and open topics stay put as you move between pages.
-- **Ranked search** _(the untaught feature)_. Searches the title, tags, prompt, notes and code of every entry, with the best matches first.
-- **Copy buttons** for the code and the prompt.
-- **Guest mode.** "Continue as guest" opens a read-only showcase vault with 12 example entries. Guests can browse, search and copy, but can't change anything.
-- **Every state handled.** Loading, empty ("No entries yet"), no results, and "Can't reach the server" with a Retry button. Deletes always ask first.
-- **Works on phones.** On small screens the Knowledge Panel slides in from the left.
+**Save a snippet with its story.** Each entry holds:
+- the **code**
+- the **prompt** you used to get it
+- **notes** on what it does and when to use it
+- the language, tags, and a week number if you're tracking a course or sprint
 
-## Tech stack
+**Organize by topic.** Group entries into topics like *Expo*, *Astro*, *Next.js* or *Express & MongoDB*. New accounts start with three topics, and you can add, rename or delete them whenever you like.
 
-| Part | Tech |
-|---|---|
-| Frontend (`web/`) | Next.js 16 (App Router), React 19, TypeScript, CSS Modules |
-| Backend (`api/`) | Node.js, Express 5, Mongoose 9 |
-| Database | MongoDB Atlas |
-| Auth | bcrypt password hashes, JWT (HS256), rate-limited login and signup |
-| Tests | Jest + Supertest (15 API tests) |
+**Find anything in seconds.** One search box looks through every entry's title, tags, prompt, notes and code at once, and puts the best match at the top. A word in a title counts for more than the same word buried in someone's code. Partial words work too, so `useSta` still finds `useState`.
 
-## Data model
+**Keep your place.** Search and the topic list live in a sidebar that never reloads. Open a result, read it, jump to another page, and your search and results are still waiting.
+
+**Copy in one click.** The code and the prompt each have a **Copy** button, so you can reuse a prompt as easily as the code.
+
+**Share safely with guest mode.** Visitors can explore a read-only showcase vault without signing up. They can browse, search and copy, but they can't change anything, and they never see real users' entries.
+
+**Use it anywhere.** On a phone the sidebar tucks away behind a **☰ Topics & search** button.
+
+## How it works
 
 ```
-User 1 ──── * Topic 1 ──── * Entry
-  └──────────────────────────┘ (each entry also references its owner)
+ Browser                      API                          Database
+┌──────────────────┐  JSON   ┌────────────────────────┐   ┌──────────────┐
+│ Next.js website  │ ──────▶ │ Express server         │ ─▶│ MongoDB      │
+│ (Vercel)         │ ◀────── │ (Render)               │ ◀─│ Atlas        │
+│                  │  + JWT  │ login · CRUD · search  │   │              │
+└──────────────────┘         └────────────────────────┘   └──────────────┘
 ```
 
-**User**
+- **Accounts:** passwords are stored as bcrypt hashes, and logins return a JWT that expires after a day. Login and signup are rate-limited to slow down password guessing.
+- **Privacy:** every query is filtered by the logged-in user, so nobody can read, edit or delete anyone else's entries. Another user's entry looks exactly like one that doesn't exist.
+- **Search:** a weighted MongoDB text index covers five fields, and results are sorted by relevance score. If no whole word matches, a "contains" search takes over. The search box waits until you pause typing (300 ms) and cancels requests that are out of date, so an old search can never overwrite a newer one.
+- **Guest mode:** guests read from a dedicated showcase account through separate read-only routes. Nobody can log in as the showcase account, and the guest routes refuse to serve any account that isn't one.
 
-| Field | Type | Notes |
-|---|---|---|
-| `name` | String | required |
-| `email` | String | required, unique, lowercase |
-| `password` | String | bcrypt hash, never sent to the browser |
-| `role` | String | `user`, `admin` or `showcase` |
+**Built with:** Next.js 16 · React 19 · TypeScript · Express 5 · MongoDB / Mongoose 9 · JWT + bcrypt · Jest + Supertest
 
-**Topic**
+---
 
-| Field | Type | Notes |
-|---|---|---|
-| `name` | String | required, unique per user |
-| `description` | String | optional |
-| `order` | Number | position in the Knowledge Panel |
-| `userId` | ObjectId → User | the owner |
+## Run it yourself
 
-**Entry**
+You need **Node.js 22+** and a **MongoDB connection string** (a free MongoDB Atlas cluster works).
 
-| Field | Type | Notes |
-|---|---|---|
-| `title` | String | required |
-| `code` | String | required |
-| `language` | String | js, jsx, ts, tsx, astro, html, css, json, bash, text |
-| `prompt` | String | the prompt that produced the code |
-| `notes` | String | what it does and when to use it |
-| `tags` | [String] | up to 10 |
-| `week` | Number | the course week it came from |
-| `topicId` | ObjectId → Topic | the topic it belongs to |
-| `userId` | ObjectId → User | the owner |
-
-Topics and entries also get `createdAt` and `updatedAt` automatically.
-
-## API routes
-
-**Auth**
-
-| Method | Route | What it does |
-|---|---|---|
-| POST | `/api/auth/signup` | Create an account and its 3 starter topics; returns a token |
-| POST | `/api/auth/login` | Log in; returns a token |
-
-**Topics** (login required)
-
-| Method | Route | What it does |
-|---|---|---|
-| GET | `/api/topics` | My topics, each with its entry count |
-| POST | `/api/topics` | Add a topic |
-| PUT | `/api/topics/:id` | Rename or change the description |
-| DELETE | `/api/topics/:id` | Delete a topic and its entries |
-
-**Entries** (login required)
-
-| Method | Route | What it does |
-|---|---|---|
-| GET | `/api/entries?topic=<id>` | Entries in a topic (or the 12 most recent) |
-| GET | `/api/entries/search?q=<text>` | Ranked search across my entries |
-| GET | `/api/entries/:id` | One entry |
-| POST | `/api/entries` | Create an entry |
-| PUT | `/api/entries/:id` | Update an entry |
-| DELETE | `/api/entries/:id` | Delete an entry |
-
-**Guest** (no login, read-only, showcase vault only)
-
-| Method | Route |
-|---|---|
-| GET | `/api/public/topics` |
-| GET | `/api/public/entries?topic=<id>` |
-| GET | `/api/public/entries/search?q=<text>` |
-| GET | `/api/public/entries/:id` |
-
-## Screens
-
-| Page | What you see |
-|---|---|
-| `/login`, `/signup` | Login and sign-up forms, plus **Continue as guest** |
-| `/` | Library: topic cards and recently updated entries |
-| `/topics/[id]` | A topic's entries as cards; rename and delete the topic |
-| `/entries/[id]` | The code and the prompt (both with Copy buttons), the notes and tags, plus Edit and Delete |
-| `/entries/new` | New entry form (opens with the topic already chosen when you start from a topic) |
-| `/entries/[id]/edit` | Edit form |
-
-## The untaught feature: ranked full-text search
-
-Type `jwt` or `useState` in the Knowledge Panel, and every entry's title, tags, prompt, notes and code is searched, with the best matches first.
-
-**What I learned to build it:**
-
-1. **MongoDB text indexes** (`api/models/Entry.js`). One text index covers five fields, with weights so a match in the title counts 10× more than a match in the code:
-   ```js
-   entrySchema.index(
-     { title: 'text', tags: 'text', prompt: 'text', notes: 'text', code: 'text' },
-     { weights: { title: 10, tags: 6, prompt: 3, notes: 2, code: 1 },
-       language_override: 'searchLanguage' }
-   );
-   ```
-2. **`$text` queries sorted by `textScore`** (`api/lib/entryQueries.js`). MongoDB scores each match, and results are sorted best-first.
-3. **A partial-match fallback.** Text search only matches whole words, so `useSta` finds nothing. When that happens, the API falls back to a case-insensitive "contains" search on the title, tags and code.
-4. **Debouncing** (`web/src/lib/hooks.ts`). The search box waits until you stop typing for 300 ms, so typing "useState" sends one request instead of eight. Older requests are cancelled with `AbortController`, so a slow response can never overwrite a newer one.
-
-**Gotcha I hit:** MongoDB text indexes treat a field named `language` as the human language of the document, like "english" or "spanish". Entries store `language: "js"`, which would make every insert fail. The fix was `language_override: 'searchLanguage'`.
-
-## Guest mode and the showcase vault
-
-Guests browse a **showcase vault**, a separate account with predefined entries. It's never a real user's data:
-
-- **It's not a real login.** The account has the role `showcase` and a random password that's never stored or shown, and `/api/auth/login` refuses that role.
-- **Guest routes only serve the showcase.** They read the account named by `SHOWCASE_USER_ID`, and only if it has the `showcase` role. If the setting ever pointed at a real person, guests would get nothing.
-- **Guests can't change anything.** The guest routes are GET only. Every route that changes data needs a login token, so the server refuses guests even if someone gets around the hidden buttons.
-
-The showcase entries live in `api/scripts/showcaseData.js`. `npm run seed:showcase` creates the showcase account, or resets it to that file.
-
-## Run it locally
-
-You need Node.js 20+ and a MongoDB connection string (MongoDB Atlas works).
-
-**1. API**
+### 1. Start the API
 
 ```bash
 cd api
@@ -168,7 +63,7 @@ Create `api/.env`:
 
 ```
 MONGODB_URI=mongodb+srv://<user>:<password>@<cluster>/
-JWT_SECRET=<a long random string>
+JWT_SECRET=<any long random string>
 DB_NAME=code-vault
 PORT=4000
 CLIENT_URL=http://localhost:3000
@@ -178,44 +73,101 @@ SHOWCASE_USER_ID=
 Then:
 
 ```bash
-npm run seed:showcase   # creates the guest showcase and fills in SHOWCASE_USER_ID
-npm run dev             # http://localhost:4000
-npm test                # 15 tests, using a separate code-vault-test database
+npm run seed:showcase   # creates the guest showcase vault and fills in SHOWCASE_USER_ID
+npm run dev             # API on http://localhost:4000
 ```
 
-**2. Web**
+### 2. Start the website
 
 ```bash
 cd web
 npm install
+echo NEXT_PUBLIC_API_URL=http://localhost:4000 > .env.local
+npm run dev             # site on http://localhost:3000
 ```
 
-Create `web/.env.local`:
-
-```
-NEXT_PUBLIC_API_URL=http://localhost:4000
-```
-
-Then run:
+### 3. Run the tests
 
 ```bash
-npm run dev             # http://localhost:3000
+cd api
+npm test                # 15 tests; they use a separate code-vault-test database
 ```
 
-## Project structure
+The tests cover signup and login, topic and entry CRUD, users being unable to reach each other's data, search ranking, and guests being read-only.
+
+### Deploying
+
+- **API:** `render.yaml` sets up the API on Render. Choose **New → Blueprint**, then fill in `MONGODB_URI`, `SHOWCASE_USER_ID` and `CLIENT_URL`.
+- **Website:** deploy `web/` on Vercel, with `NEXT_PUBLIC_API_URL` set to the API's address.
+
+---
+
+## Reference
+
+<details>
+<summary><b>Data model</b></summary>
+
+```
+User 1 ──── * Topic 1 ──── * Entry
+  └──────────────────────────┘ (each entry also references its owner)
+```
+
+| Model | Fields |
+|---|---|
+| **User** | `name`, `email` (unique), `password` (bcrypt hash), `role` (`user` / `admin` / `showcase`) |
+| **Topic** | `name` (unique per user), `description`, `order`, `userId` → User |
+| **Entry** | `title`, `code`, `language`, `prompt`, `notes`, `tags[]`, `week`, `topicId` → Topic, `userId` → User |
+
+Topics and entries also record `createdAt` and `updatedAt`. Deleting a topic deletes its entries.
+
+</details>
+
+<details>
+<summary><b>API routes</b></summary>
+
+| Method | Route | Auth | What it does |
+|---|---|---|---|
+| POST | `/api/auth/signup` | none | Create an account with 3 starter topics; returns a token |
+| POST | `/api/auth/login` | none | Log in; returns a token |
+| GET | `/api/topics` | user | My topics, with entry counts |
+| POST | `/api/topics` | user | Add a topic |
+| PUT | `/api/topics/:id` | user | Rename or change the description |
+| DELETE | `/api/topics/:id` | user | Delete a topic and its entries |
+| GET | `/api/entries?topic=<id>` | user | Entries in a topic (or the 12 most recent) |
+| GET | `/api/entries/search?q=<text>` | user | Ranked search across my entries |
+| GET | `/api/entries/:id` | user | One entry |
+| POST | `/api/entries` | user | Create an entry |
+| PUT | `/api/entries/:id` | user | Update an entry |
+| DELETE | `/api/entries/:id` | user | Delete an entry |
+| GET | `/api/public/topics` | none | Showcase topics (read-only) |
+| GET | `/api/public/entries?topic=<id>` | none | Showcase entries in a topic |
+| GET | `/api/public/entries/search?q=<text>` | none | Search the showcase |
+| GET | `/api/public/entries/:id` | none | One showcase entry |
+
+"user" means the request needs an `Authorization: Bearer <token>` header.
+
+</details>
+
+<details>
+<summary><b>Project structure</b></summary>
 
 ```
 W6-CAP/
+├── render.yaml                Render setup for the API
 ├── api/                       Express + MongoDB API
-│   ├── models/                User, Topic, Entry (with the search text index)
+│   ├── models/                User, Topic, Entry (with the search index)
 │   ├── routes/                auth, topics, entries, public (guest)
 │   ├── lib/entryQueries.js    shared reads, including ranked search
-│   ├── middleware/            requireAuth (JWT), error handler
-│   ├── scripts/               showcase seed script and its entries
+│   ├── middleware/            JWT check, error handler
+│   ├── scripts/               showcase seed script and its sample entries
 │   └── tests/                 Jest + Supertest
-└── web/                       Next.js app
+└── web/                       Next.js website
     └── src/
         ├── app/               pages: /, login, signup, topics/[id], entries/...
         ├── components/        AppShell, KnowledgePanel, EntryForm, AuthForm, ui
-        └── lib/               API client, session, vault context, hooks
+        └── lib/               API client, session, data context, hooks
 ```
+
+</details>
+
+> **Note:** the API runs on Render's free plan, which sleeps after 15 minutes without visitors. If the site seems slow at first, give it 30–50 seconds to wake up.
