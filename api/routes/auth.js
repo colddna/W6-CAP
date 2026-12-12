@@ -122,7 +122,8 @@ router.post('/login', loginLimiter, async (req, res) => {
 
     // 3. Compare the password. With no user, compare against a dummy hash anyway (see DUMMY_HASH).
     const passwordMatches = await bcrypt.compare(password, user ? user.password : DUMMY_HASH);
-    if (!user || !passwordMatches) {
+    // The showcase account is never a login, even if someone learned its password.
+    if (!user || !passwordMatches || user.role === 'showcase') {
       return res.status(401).json({ error: INVALID_LOGIN });
     }
 

@@ -2,6 +2,10 @@ import request from 'supertest';
 import app from '../../app.js';
 import { connectTestDb, clearTestDb, disconnectTestDb } from '../testDb.js';
 import { resetRateLimits } from '../../routes/auth.js';
+import { resetShowcaseCache } from '../../routes/public.js';
+import User from '../../models/User.js';
+import Topic from '../../models/Topic.js';
+import Entry from '../../models/Entry.js';
 
 beforeAll(async () => {
   await connectTestDb();
@@ -10,6 +14,7 @@ beforeAll(async () => {
 afterEach(async () => {
   await clearTestDb();
   await resetRateLimits();
+  resetShowcaseCache();
   delete process.env.SHOWCASE_USER_ID;
 });
 
@@ -188,12 +193,28 @@ describe('search (untaught feature)', () => {
   });
 });
 
+// A showcase account like scripts/seedShowcase.js makes: role "showcase", one topic, one entry.
+async function makeShowcase() {
+  const owner = await User.create({
+    email: 'showcase@code-vault.invalid',
+    name: 'Showcase',
+    password: 'showcase-password',
+    role: 'showcase',
+  });
+  const topic = await Topic.create({ name: 'ASTRO', userId: owner._id });
+  const entry = await Entry.create({
+    title: 'Islands',
+    code: '<Counter client:load />',
+    topicId: topic._id,
+    userId: owner._id,
+  });
+  process.env.SHOWCASE_USER_ID = owner.id;
+  return { owner, topic, entry };
+}
+
 describe('guest browsing', () => {
   test('guests can read the showcase vault without logging in', async () => {
-    const owner = await signUp('showcase@example.com');
-    const [topic] = await topicsOf(owner.auth);
-    const entry = await addEntry(owner.auth, { title: 'Islands', code: '<Counter client:load />', topicId: topic._id });
-    process.env.SHOWCASE_USER_ID = owner.user.id;
+    const { topic, entry } = await makeShowcase();
 
     const topics = await request(app).get('/api/public/topics');
     expect(topics.status).toBe(200);
@@ -202,33 +223,44 @@ describe('guest browsing', () => {
     const list = await request(app).get(`/api/public/entries?topic=${topic._id}`);
     expect(list.body[0].title).toBe('Islands');
 
-    const one = await request(app).get(`/api/public/entries/${entry.body._id}`);
+    const one = await request(app).get(`/api/public/entries/${entry._id}`);
     expect(one.body.code).toBe('<Counter client:load />');
 
     const search = await request(app).get('/api/public/entries/search?q=islands');
     expect(search.body.results).toHaveLength(1);
   });
 
-  test('guests only see the showcase account, not other users', async () => {
-    const owner = await signUp('showcase@example.com');
-    const other = await signUp('other@example.com');
-    const [otherTopic] = await topicsOf(other.auth);
-    const privateEntry = await addEntry(other.auth, { title: 'Private', code: 'x', topicId: otherTopic._id });
-    process.env.SHOWCASE_USER_ID = owner.user.id;
+  test('guests never see real accounts, even if SHOWCASE_USER_ID points at one', async () => {
+    await makeShowcase();
+    const real = await signUp('real@example.com');
+    const [realTopic] = await topicsOf(real.auth);
+    const privateEntry = await addEntry(real.auth, { title: 'Private', code: 'x', topicId: realTopic._id });
 
+    // The showcase can't be used to reach a real user's entry...
     expect((await request(app).get(`/api/public/entries/${privateEntry.body._id}`)).status).toBe(404);
+
+    // ...and pointing SHOWCASE_USER_ID at the real user serves nothing at all.
+    process.env.SHOWCASE_USER_ID = real.user.id;
+    expect((await request(app).get('/api/public/topics')).status).toBe(503);
+    expect((await request(app).get(`/api/public/entries/${privateEntry.body._id}`)).status).toBe(503);
+  });
+
+  test('nobody can log in as the showcase account', async () => {
+    await makeShowcase();
+    const res = await request(app)
+      .post('/api/auth/login')
+      .send({ email: 'showcase@code-vault.invalid', password: 'showcase-password' });
+    expect(res.status).toBe(401);
+    expect(res.body.token).toBeUndefined();
   });
 
   test('guests cannot change anything', async () => {
-    const owner = await signUp('showcase@example.com');
-    const [topic] = await topicsOf(owner.auth);
-    const entry = await addEntry(owner.auth, { title: 'Keep me', code: 'x', topicId: topic._id });
-    process.env.SHOWCASE_USER_ID = owner.user.id;
+    const { topic, entry } = await makeShowcase();
 
     expect((await request(app).post('/api/public/entries').send({ title: 'x' })).status).toBe(404);
     expect((await request(app).post('/api/entries').send({ title: 'x', code: 'x', topicId: topic._id })).status).toBe(401);
-    expect((await request(app).put(`/api/entries/${entry.body._id}`).send({ title: 'x' })).status).toBe(401);
-    expect((await request(app).delete(`/api/entries/${entry.body._id}`)).status).toBe(401);
+    expect((await request(app).put(`/api/entries/${entry._id}`).send({ title: 'x' })).status).toBe(401);
+    expect((await request(app).delete(`/api/entries/${entry._id}`)).status).toBe(401);
     expect((await request(app).post('/api/topics').send({ name: 'x' })).status).toBe(401);
   });
 

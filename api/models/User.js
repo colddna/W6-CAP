@@ -26,8 +26,9 @@ const userSchema = new mongoose.Schema(
     role: {
       type: String,
       enum: {
-        values: ['user', 'admin'],
-        message: 'Role must be user or admin',
+        // "showcase" is the read-only account guests browse (scripts/seedShowcase.js). It can't log in.
+        values: ['user', 'admin', 'showcase'],
+        message: 'Role must be user, admin or showcase',
       },
       default: 'user',
     },
