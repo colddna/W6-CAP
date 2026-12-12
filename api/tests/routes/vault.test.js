@@ -37,6 +37,15 @@ async function addEntry(auth, fields) {
   return request(app).post('/api/entries').set('Authorization', auth).send(fields);
 }
 
+describe('root address', () => {
+  test('says what the API is instead of "Not found"', async () => {
+    const res = await request(app).get('/');
+    expect(res.status).toBe(200);
+    expect(res.body.name).toBe('Code Vault API');
+    expect(res.body.try).toContain('/api/health');
+  });
+});
+
 describe('auth', () => {
   test('signup logs you in and creates the 3 starter topics', async () => {
     const res = await request(app)

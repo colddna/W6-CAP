@@ -32,6 +32,17 @@ app.use(cors({ origin: allowedOrigins }));
 
 app.use(express.json({ limit: '200kb' }));
 
+// The bare address has no page of its own (this is an API, not a website), so say what this is
+// and where to go, instead of answering "Not found" to someone who opens the link.
+app.get('/', (req, res) => {
+  res.json({
+    name: 'Code Vault API',
+    status: 'ok',
+    website: process.env.SITE_URL ?? 'https://w6-cap.vercel.app',
+    try: ['/api/health', '/api/public/topics', '/api/public/entries/search?q=jwt'],
+  });
+});
+
 app.get('/api/health', (req, res) => {
   res.json({ ok: true });
 });
