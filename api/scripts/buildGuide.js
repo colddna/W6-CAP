@@ -139,14 +139,14 @@ app.listen(process.env.PORT ?? 4000, () => console.log('API running'));`,
     prompt:
       'Create a Mongoose User model with name, unique lowercase email, password and role. Hash the password with bcrypt in a pre-save hook, only when it changed.',
     notes:
-      'The hook runs on save() and create(), so the plain password never reaches the database. Never write users with insertMany/updateOne: those skip the hook.',
+      'The hook runs on save() and create(), so the plain password never reaches the database. Never write users with insertMany/updateOne: those skip the hook. Give every text field a maxlength: without one, signup (which needs no login) lets anyone store huge junk. 254 is the longest an email can be.',
     code: `import mongoose from 'mongoose';
 import bcrypt from 'bcryptjs';
 
 const userSchema = new mongoose.Schema({
-  email: { type: String, required: true, unique: true, lowercase: true, trim: true },
-  password: { type: String, required: true, minlength: 8 },
-  name: { type: String, required: true, trim: true },
+  email: { type: String, required: true, unique: true, lowercase: true, trim: true, maxlength: 254 },
+  password: { type: String, required: true, minlength: 8 },   // max 72 is checked in the route (Step 05)
+  name: { type: String, required: true, trim: true, maxlength: 60 },
   role: { type: String, enum: ['user', 'admin', 'showcase'], default: 'user' },
 }, { timestamps: true });
 
@@ -165,7 +165,7 @@ export default mongoose.model('User', userSchema);`,
     prompt:
       'Write POST /api/auth/signup and /api/auth/login. Validate input types, return a 1-day JWT and safe user fields only, use the same error for unknown email and wrong password, and rate-limit each route to 5 tries per minute.',
     notes:
-      'Check that email/password are strings, or an object like {"$ne": null} becomes a NoSQL injection. Never send the password hash back. Each route gets its own limiter so login attempts don\'t use up signup attempts.',
+      'Check that email/password are strings, or an object like {"$ne": null} becomes a NoSQL injection. Never send the password hash back. Cap every signup field (name 60, email 254, password 72 bytes): the request-size limit doesn\'t stop one huge field. Each route gets its own limiter so login attempts don\'t use up signup attempts.',
     code: `// A real hash to compare against when the email doesn't exist, so a missing user
 // takes as long as a wrong password and timing doesn't reveal which emails are registered.
 const DUMMY_HASH = bcrypt.hashSync('dummy-password-never-matches', 10);
@@ -177,10 +177,36 @@ const signToken = (user) =>
   jwt.sign({ sub: user._id, email: user.email, role: user.role },
            process.env.JWT_SECRET, { expiresIn: '1d' });
 
+// bcrypt only uses a password's first 72 bytes and silently ignores the rest,
+// so two long passwords that start the same would both work. Refuse longer ones.
+const MAX_PASSWORD_BYTES = 72;
+
+router.post('/signup', limiter(), async (req, res) => {
+  const { email, password, name } = req.body ?? {};       // role, _id... are never read
+  if (typeof email !== 'string' || typeof password !== 'string' || typeof name !== 'string') {
+    return res.status(400).json({ error: 'Email, password, and name are required' });
+  }
+  const cleanEmail = email.trim().toLowerCase(), cleanName = name.trim();
+  if (!/^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(cleanEmail)) return res.status(400).json({ error: 'Email must be a valid email address' });
+  if (password.length < 8) return res.status(400).json({ error: 'Password must be at least 8 characters' });
+  // Size caps BEFORE touching the database (the 200 KB body limit alone still lets a 150 KB name in)
+  if (Buffer.byteLength(password) > MAX_PASSWORD_BYTES) return res.status(400).json({ error: 'Password must be 72 characters or fewer' });
+  if (cleanEmail.length > 254) return res.status(400).json({ error: 'Email must be 254 characters or fewer' });
+  if (!cleanName || cleanName.length > 60) return res.status(400).json({ error: 'Name must be 1 to 60 characters' });
+  if (await User.exists({ email: cleanEmail })) return res.status(409).json({ error: 'Email already registered' });
+  const user = await User.create({ email: cleanEmail, password, name: cleanName });   // hook hashes it
+  // + starter topics (Step 11)
+  res.status(201).json({ token: signToken(user), user: { id: user._id, name: user.name, email: user.email } });
+});
+
 router.post('/login', limiter(), async (req, res) => {
   const { email, password } = req.body ?? {};
   if (typeof email !== 'string' || typeof password !== 'string') {
     return res.status(400).json({ error: 'Email and password are required' });
+  }
+  // Signup never allows more than 72 bytes, so a longer password is simply wrong.
+  if (Buffer.byteLength(password) > MAX_PASSWORD_BYTES) {
+    return res.status(401).json({ error: 'Invalid email or password' });
   }
   const user = await User.findOne({ email: email.trim().toLowerCase() });
   const ok = await bcrypt.compare(password, user ? user.password : DUMMY_HASH);
@@ -279,7 +305,7 @@ router.delete('/:id', async (req, res) => {
     prompt:
       'Validate every POST and PUT on the server: copy only allowed fields, check types, required fields and ID format, and turn Mongoose validation errors into clear 400 messages.',
     notes:
-      'Three layers: express.json({ limit }) caps body size, the route allowlists fields and checks types, and the schema enforces lengths/enums/ranges. Use doc.set() + doc.save() for updates so schema validators run on edits too.',
+      'Three layers: express.json({ limit }) caps body size, the route allowlists fields and checks types, and the schema enforces lengths/enums/ranges. Cap the length of EVERY field, including the items inside arrays: capping the number of tags at 10 does nothing if one tag can be 150 KB. In Mongoose, put the cap on the items: tags: { type: [{ type: String, maxlength: 30 }] }. Use doc.set() + doc.save() for updates so schema validators run on edits too.',
     code: `app.use(express.json({ limit: '200kb' }));   // 413 if bigger
 
 const TEXT_FIELDS = ['title', 'code', 'language', 'prompt', 'notes'];
@@ -297,6 +323,7 @@ function pickEntryFields(body = {}) {
       return { error: 'tags must be a list of words' };
     }
     fields.tags = [...new Set(raw.map((t) => t.trim().toLowerCase()).filter(Boolean))];
+    if (fields.tags.some((t) => t.length > 30)) return { error: 'Each tag must be 30 characters or fewer' };
   }
   // Week: blank, or a whole number (the schema checks 1-52)
   if (body.week !== undefined && body.week !== '' && body.week !== null) {
@@ -390,7 +417,7 @@ await User.create({ email: 'example@example.com', name: 'Showcase',
     prompt:
       'Wire my Express API together in app.js: CORS for my site only, JSON body limit, a root and health route, mount the auth, topics, entries and public routers, a JSON 404, and an error handler that never leaks details. Also give me the topics router and create 3 starter topics at signup.',
     notes:
-      'Order matters in app.js: proxy setting → CORS → body parser → routes → 404 → error handler (last, with 4 arguments). Keep app.js free of mongoose.connect/listen (that\'s server.js) so tests can import it. The topics router follows the same owner-scoped pattern as entries; deleting a topic deletes its entries too.',
+      'Turn off x-powered-by so responses don\'t advertise the framework. Order matters in app.js: proxy setting → CORS → body parser → routes → 404 → error handler (last, with 4 arguments). Keep app.js free of mongoose.connect/listen (that\'s server.js) so tests can import it. The topics router follows the same owner-scoped pattern as entries; deleting a topic deletes its entries too.',
     code: `// api/app.js
 import express from 'express';
 import cors from 'cors';
@@ -400,6 +427,7 @@ import entriesRouter from './routes/entries.js';
 import publicRouter from './routes/public.js';
 
 const app = express();
+app.disable('x-powered-by');          // don't send "X-Powered-By: Express" on every response
 if (process.env.RENDER) app.set('trust proxy', 3);                 // Step 20
 app.use(cors({ origin: (process.env.CLIENT_URL ?? 'http://localhost:3000').split(',') }));
 app.use(express.json({ limit: '200kb' }));
@@ -448,7 +476,7 @@ await Topic.insertMany(['EXPO', 'ASTRO', 'NEXT.JS'].map((name, order) => ({ name
     prompt:
       'Write Jest + Supertest tests against a separate test database: signup/login, CRUD, a second user unable to read or edit the first user\'s data, search ranking, guests being read-only, and the 6th login attempt getting 429.',
     notes:
-      'Point tests at their own database (dbName: "code-vault-test") and refuse to clear anything else. Empty the collections and reset rate limits after each test. Test the attacks, not just the happy path.',
+      'Point tests at their own database (dbName: "code-vault-test") and refuse to clear anything else. Empty the collections and reset rate limits after each test. Test the attacks, not just the happy path: other users\' data, tampered tokens, injection and oversized input.',
     code: `// package.json: Jest needs these settings for ES modules ("type": "module")
 "jest": { "testEnvironment": "node", "maxWorkers": 1, "transform": {} }
 
@@ -491,7 +519,23 @@ test("you cannot read, edit or delete someone else's entry", async () => {
   expect((await request(app).delete(url).set('Authorization', me.auth)).status).toBe(404);
 });
 
-// npm test  →  Tests: 19 passed`,
+test('signup refuses huge fields and saves nothing', async () => {
+  for (const extra of [{ name: 'x'.repeat(150 * 1024) }, { password: 'x'.repeat(73) }]) {
+    const res = await request(app).post('/api/auth/signup')
+      .send({ name: 'Big', email: 'example@example.com', password: 'password123', ...extra });
+    expect(res.status).toBe(400);
+  }
+  expect(await User.countDocuments()).toBe(0);
+});
+
+test('a tampered token gets 401, never 500', async () => {
+  const { token } = await signUp('example@example.com');
+  const [h, p, s] = token.split('.');
+  const bad = [h, p[0] + (p[1] === 'A' ? 'B' : 'A') + p.slice(2), s].join('.');   // breaks the payload JSON
+  expect((await request(app).get('/api/topics').set('Authorization', 'Bearer ' + bad)).status).toBe(401);
+});
+
+// npm test  →  Tests: 26 passed`,
   },
   {
     title: 'Create the Next.js app + API client',
