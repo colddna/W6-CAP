@@ -43,6 +43,21 @@ app.get('/', (req, res) => {
   });
 });
 
+// TEMPORARY (rate-limit audit): shows how Render forwards the caller's own IP.
+// Returns only the requester's own request details. Removed in the next commit.
+app.get('/api/debug/ip', (req, res) => {
+  const h = req.headers;
+  res.json({
+    ip: req.ip,
+    ips: req.ips,
+    xForwardedFor: h['x-forwarded-for'] ?? null,
+    trueClientIp: h['true-client-ip'] ?? null,
+    cfConnectingIp: h['cf-connecting-ip'] ?? null,
+    xRealIp: h['x-real-ip'] ?? null,
+    remoteAddress: req.socket.remoteAddress,
+  });
+});
+
 app.get('/api/health', (req, res) => {
   res.json({ ok: true });
 });
