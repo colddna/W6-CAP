@@ -7,7 +7,8 @@ services:
     runtime: node
     plan: free
     rootDir: api
-    buildCommand: npm ci
+    # Production packages only: the test tools (Jest) include a native module that fails to build on Render.
+    buildCommand: npm ci --omit=dev
     startCommand: npm start
     healthCheckPath: /api/health
     autoDeploy: true
