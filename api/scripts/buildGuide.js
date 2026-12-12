@@ -1,0 +1,527 @@
+// "How to build an app like Code Vault", one entry per step, filed under NEXT.JS.
+// Used by showcaseData.js (guest vault) and scripts/addBuildGuide.js (copies it into a real account).
+// Order matters: step 1 first.
+
+export const BUILD_GUIDE_TOPIC_DESCRIPTION =
+  'Step by step: build a full-stack app like Code Vault: Next.js frontend, Express + MongoDB API, JWT login, ranked search, deployed on Vercel and Render.';
+
+export const BUILD_GUIDE_ENTRIES = [
+  {
+    title: 'Step 01: Plan the data model and routes',
+    language: 'text',
+    week: 6,
+    tags: ['planning', 'data model', 'routes'],
+    prompt:
+      'Help me plan a full-stack app where users save code snippets with the prompt that produced them, grouped by topic. Give me the entities with fields and types, the relationships, every CRUD + auth route, and the screens.',
+    notes:
+      'Plan before you code. Write down: (1) entities and fields, (2) which ones reference each other (the relationship), (3) every route for CRUD + login, (4) every screen. Keep this page open while you build: every later step comes from it.',
+    code: `ENTITIES
+User   { name, email (unique), password (bcrypt hash), role }
+Topic  { name, description, order, userId → User }
+Entry  { title, code, language, prompt, notes, tags[], week,
+         topicId → Topic, userId → User }
+
+RELATIONSHIPS
+User 1 ── * Topic 1 ── * Entry   (every entry also stores its owner)
+
+ROUTES
+POST   /api/auth/signup        POST /api/auth/login
+GET    /api/topics             POST /api/topics
+PUT    /api/topics/:id         DELETE /api/topics/:id
+GET    /api/entries?topic=     GET  /api/entries/search?q=
+GET    /api/entries/:id        POST /api/entries
+PUT    /api/entries/:id        DELETE /api/entries/:id
+GET    /api/public/...         (guest, read-only)
+
+SCREENS
+/login  /signup  /  /topics/[id]  /entries/[id]  /entries/new  /entries/[id]/edit`,
+  },
+  {
+    title: 'Step 02: Create the API project',
+    language: 'bash',
+    week: 6,
+    tags: ['setup', 'express', 'npm'],
+    prompt:
+      'Set up a new Express 5 API in an api/ folder using ES modules, with Mongoose, bcrypt, JWT, CORS, rate limiting, and Jest + Supertest for tests. Give me the folder layout and npm scripts.',
+    notes:
+      'Keep the API and the website in one repo, two folders: api/ and web/. "type": "module" lets you use import/export. node --env-file loads .env without extra code.',
+    code: `mkdir W6-CAP && cd W6-CAP && git init -b main
+mkdir api && cd api
+npm init -y
+npm install express mongoose bcryptjs jsonwebtoken cors express-rate-limit morgan dotenv
+npm install -D jest supertest nodemon
+mkdir config middleware models routes lib scripts tests
+
+# package.json
+"type": "module",
+"scripts": {
+  "start": "node --env-file-if-exists=.env server.js",
+  "dev": "nodemon --exec \\"node --env-file-if-exists=.env server.js\\"",
+  "test": "node --env-file-if-exists=.env --experimental-vm-modules node_modules/jest/bin/jest.js"
+}`,
+  },
+  {
+    title: 'Step 03: Connect MongoDB and keep secrets in .env',
+    language: 'js',
+    week: 6,
+    tags: ['mongodb', 'env', 'secrets', 'gitignore'],
+    prompt:
+      'Connect my Express app to MongoDB Atlas with Mongoose. Read the connection string and JWT secret from .env, use a named database, and make sure .env is never committed.',
+    notes:
+      'Add .gitignore BEFORE your first commit. Pass dbName so this app never writes into another project\'s database. Split app.js (builds the app) from server.js (connects + listens) so tests can import the app without starting a server.',
+    code: `# api/.env   (never committed)
+MONGODB_URI=mongodb+srv://<user>:<password>@<cluster>/
+JWT_SECRET=<long random string>
+DB_NAME=code-vault
+PORT=4000
+CLIENT_URL=http://localhost:3000
+
+# .gitignore
+node_modules/
+.env
+.env*.local
+
+// api/server.js
+import 'dotenv/config';
+import mongoose from 'mongoose';
+import app from './app.js';
+
+await mongoose.connect(process.env.MONGODB_URI, { dbName: process.env.DB_NAME });
+app.listen(process.env.PORT ?? 4000, () => console.log('API running'));`,
+  },
+  {
+    title: 'Step 04: User model with bcrypt hashing',
+    language: 'js',
+    week: 6,
+    tags: ['bcrypt', 'mongoose', 'auth'],
+    prompt:
+      'Create a Mongoose User model with name, unique lowercase email, password and role. Hash the password with bcrypt in a pre-save hook, only when it changed.',
+    notes:
+      'The hook runs on save() and create(), so the plain password never reaches the database. Never write users with insertMany/updateOne: those skip the hook.',
+    code: `import mongoose from 'mongoose';
+import bcrypt from 'bcryptjs';
+
+const userSchema = new mongoose.Schema({
+  email: { type: String, required: true, unique: true, lowercase: true, trim: true },
+  password: { type: String, required: true, minlength: 8 },
+  name: { type: String, required: true, trim: true },
+  role: { type: String, enum: ['user', 'admin', 'showcase'], default: 'user' },
+}, { timestamps: true });
+
+userSchema.pre('save', async function () {
+  if (!this.isModified('password')) return;
+  this.password = await bcrypt.hash(this.password, 10);
+});
+
+export default mongoose.model('User', userSchema);`,
+  },
+  {
+    title: 'Step 05: Signup and login routes (JWT + rate limit)',
+    language: 'js',
+    week: 6,
+    tags: ['jwt', 'auth', 'rate limit', 'express'],
+    prompt:
+      'Write POST /api/auth/signup and /api/auth/login. Validate input types, return a 1-day JWT and safe user fields only, use the same error for unknown email and wrong password, and rate-limit each route to 5 tries per minute.',
+    notes:
+      'Check that email/password are strings, or an object like {"$ne": null} becomes a NoSQL injection. Never send the password hash back. Each route gets its own limiter so login attempts don\'t use up signup attempts.',
+    code: `const limiter = () => rateLimit({ windowMs: 60_000, limit: 5,
+  message: { error: 'Too many attempts. Please wait a minute and try again.' } });
+
+const signToken = (user) =>
+  jwt.sign({ sub: user._id, email: user.email, role: user.role },
+           process.env.JWT_SECRET, { expiresIn: '1d' });
+
+router.post('/login', limiter(), async (req, res) => {
+  const { email, password } = req.body ?? {};
+  if (typeof email !== 'string' || typeof password !== 'string') {
+    return res.status(400).json({ error: 'Email and password are required' });
+  }
+  const user = await User.findOne({ email: email.trim().toLowerCase() });
+  const ok = await bcrypt.compare(password, user ? user.password : DUMMY_HASH);
+  if (!user || !ok || user.role === 'showcase') {
+    return res.status(401).json({ error: 'Invalid email or password' });
+  }
+  res.json({ token: signToken(user), user: { id: user._id, name: user.name, email: user.email } });
+});`,
+  },
+  {
+    title: 'Step 06: requireAuth middleware',
+    language: 'js',
+    week: 6,
+    tags: ['jwt', 'middleware', 'auth'],
+    prompt:
+      'Write Express middleware that requires "Authorization: Bearer <token>", verifies the JWT with HS256 only, puts the payload on req.user, and returns 401 for missing, invalid or expired tokens.',
+    notes:
+      'Put router.use(requireAuth) at the TOP of every private router: every route below it is protected, including ones you add later. Pinning algorithms: [\'HS256\'] blocks "alg: none" forged tokens.',
+    code: `import jwt from 'jsonwebtoken';
+
+export function requireAuth(req, res, next) {
+  const match = req.headers.authorization?.match(/^Bearer\\s+(\\S+)$/i);
+  if (!match) return res.status(401).json({ error: 'Authorization header missing' });
+  try {
+    req.user = jwt.verify(match[1], process.env.JWT_SECRET, { algorithms: ['HS256'] });
+    next();
+  } catch (err) {
+    const msg = err.name === 'TokenExpiredError' ? 'Token expired' : 'Invalid token';
+    res.status(401).json({ error: msg });
+  }
+}
+
+// routes/entries.js
+router.use(requireAuth);   // every route in this file now needs a login`,
+  },
+  {
+    title: 'Step 07: Models with references + owner-scoped CRUD',
+    language: 'js',
+    week: 6,
+    tags: ['crud', 'ownership', 'mongoose', 'relationships'],
+    prompt:
+      'Create Topic and Entry models where Entry references Topic and User. Write CRUD routes where every query filters by the logged-in user id from the token, so nobody can touch anyone else\'s data.',
+    notes:
+      'The owner ALWAYS comes from req.user.sub (the verified token), never from the request body. Filtering by { _id, userId } makes someone else\'s entry look exactly like a missing one: 404, no hints. Check the user owns the topic before filing an entry under it.',
+    code: `const entrySchema = new mongoose.Schema({
+  title:   { type: String, required: true, maxlength: 120 },
+  code:    { type: String, required: true, maxlength: 20000 },
+  topicId: { type: mongoose.Schema.Types.ObjectId, ref: 'Topic', required: true },
+  userId:  { type: mongoose.Schema.Types.ObjectId, ref: 'User',  required: true },
+}, { timestamps: true });
+
+router.get('/:id', async (req, res) => {
+  const entry = await Entry.findOne({ _id: req.params.id, userId: req.user.sub });
+  if (!entry) return res.status(404).json({ error: 'Entry not found' });
+  res.json(entry);
+});
+
+router.post('/', async (req, res) => {
+  if (!(await Topic.exists({ _id: req.body.topicId, userId: req.user.sub }))) {
+    return res.status(400).json({ error: 'That topic does not exist' });
+  }
+  const entry = await Entry.create({ ...pickEntryFields(req.body), userId: req.user.sub });
+  res.status(201).json(entry);
+});
+
+router.delete('/:id', async (req, res) => {
+  const gone = await Entry.findOneAndDelete({ _id: req.params.id, userId: req.user.sub });
+  if (!gone) return res.status(404).json({ error: 'Entry not found' });
+  res.json({ message: 'Entry deleted' });
+});`,
+  },
+  {
+    title: 'Step 08: Server-side validation',
+    language: 'js',
+    week: 6,
+    tags: ['validation', 'security', 'express'],
+    prompt:
+      'Validate every POST and PUT on the server: copy only allowed fields, check types, required fields and ID format, and turn Mongoose validation errors into clear 400 messages.',
+    notes:
+      'Three layers: express.json({ limit }) caps body size, the route allowlists fields and checks types, and the schema enforces lengths/enums/ranges. Use doc.set() + doc.save() for updates so schema validators run on edits too.',
+    code: `app.use(express.json({ limit: '200kb' }));   // 413 if bigger
+
+const ALLOWED = ['title', 'code', 'language', 'prompt', 'notes'];
+function pickEntryFields(body = {}) {
+  const fields = {};
+  for (const name of ALLOWED) {
+    if (body[name] === undefined) continue;
+    if (typeof body[name] !== 'string') return { error: name + ' must be text' };
+    fields[name] = body[name];
+  }
+  return { fields };   // userId, _id, role... are simply never copied
+}
+
+function sendError(res, err) {
+  if (err.name === 'ValidationError') {
+    const msgs = Object.values(err.errors).map((e) => e.message);
+    return res.status(400).json({ error: msgs.join(', ') });
+  }
+  if (err.name === 'CastError') return res.status(400).json({ error: 'Invalid ID format' });
+  console.error(err);
+  res.status(500).json({ error: 'Something went wrong' });
+}`,
+  },
+  {
+    title: 'Step 09: Ranked search with a text index',
+    language: 'js',
+    week: 6,
+    tags: ['search', 'mongodb', 'text index'],
+    prompt:
+      'Add search across title, tags, prompt, notes and code with the best match first, where a title match counts more than a code match. Fall back to a partial "contains" match when no whole word matches.',
+    notes:
+      'One text index per collection. Weights decide ranking. Gotcha: a field named "language" is read as the human language of the document: set language_override or every insert fails. Text search is whole-word only, hence the regex fallback (escape the user\'s text first).',
+    code: `entrySchema.index(
+  { title: 'text', tags: 'text', prompt: 'text', notes: 'text', code: 'text' },
+  { weights: { title: 10, tags: 6, prompt: 3, notes: 2, code: 1 },
+    language_override: 'searchLanguage' }
+);
+
+router.get('/search', async (req, res) => {
+  const q = String(req.query.q ?? '').trim();
+  if (!q) return res.status(400).json({ error: 'Search text is required' });
+
+  let results = await Entry.find(
+    { userId: req.user.sub, $text: { $search: q } },
+    { score: { $meta: 'textScore' } }
+  ).sort({ score: { $meta: 'textScore' } }).limit(20);
+
+  if (results.length === 0) {
+    const pattern = new RegExp(q.replace(/[.*+?^\${}()|[\\]\\\\]/g, '\\\\$&'), 'i');
+    results = await Entry.find({ userId: req.user.sub,
+      $or: [{ title: pattern }, { tags: pattern }, { code: pattern }] }).limit(20);
+  }
+  res.json({ query: q, results });
+});`,
+  },
+  {
+    title: 'Step 10: Guest mode with a read-only showcase',
+    language: 'js',
+    week: 6,
+    tags: ['guest', 'showcase', 'read-only', 'security'],
+    prompt:
+      'Add guest browsing: read-only GET routes with no login that serve a separate showcase account with predefined entries. Guests must never see a real user\'s data, and nobody can log in as the showcase.',
+    notes:
+      'Never point guest mode at a real account. Make a dedicated account with role "showcase" and a random password nobody knows, refuse that role at login, and only serve SHOWCASE_USER_ID if it really has that role. Guest routes are GET only: there is nothing to write with.',
+    code: `// routes/public.js
+async function showcaseOwner() {
+  const id = process.env.SHOWCASE_USER_ID;
+  if (!mongoose.isValidObjectId(id)) return null;
+  return (await User.exists({ _id: id, role: 'showcase' })) ? id : null;
+}
+
+router.get('/entries/:id', async (req, res) => {
+  const ownerId = await showcaseOwner();
+  if (!ownerId) return res.status(503).json({ error: 'Guest browsing is not set up yet' });
+  const entry = await Entry.findOne({ _id: req.params.id, userId: ownerId });
+  if (!entry) return res.status(404).json({ error: 'Entry not found' });
+  res.json(entry);
+});
+
+// scripts/seedShowcase.js
+await User.create({ email: 'showcase@code-vault.invalid', name: 'Showcase',
+  role: 'showcase', password: crypto.randomBytes(32).toString('hex') });`,
+  },
+  {
+    title: 'Step 11: Test the API with Jest + Supertest',
+    language: 'js',
+    week: 6,
+    tags: ['testing', 'jest', 'supertest'],
+    prompt:
+      'Write Jest + Supertest tests against a separate test database: signup/login, CRUD, a second user unable to read or edit the first user\'s data, search ranking, guests being read-only, and the 6th login attempt getting 429.',
+    notes:
+      'Point tests at their own database (dbName: "code-vault-test") and refuse to clear anything else. Empty the collections and reset rate limits after each test. Test the attacks, not just the happy path.',
+    code: `import request from 'supertest';
+import app from '../../app.js';
+
+test("you cannot read, edit or delete someone else's entry", async () => {
+  const me = await signUp('me@example.com');
+  const them = await signUp('them@example.com');
+  const [topic] = await topicsOf(them.auth);
+  const theirs = await addEntry(them.auth, { title: 'Secret', code: 'x', topicId: topic._id });
+  const url = '/api/entries/' + theirs.body._id;
+
+  expect((await request(app).get(url).set('Authorization', me.auth)).status).toBe(404);
+  expect((await request(app).put(url).set('Authorization', me.auth).send({ title: 'x' })).status).toBe(404);
+  expect((await request(app).delete(url).set('Authorization', me.auth)).status).toBe(404);
+});
+
+// npm test  →  Tests: 19 passed`,
+  },
+  {
+    title: 'Step 12: Create the Next.js app + API client',
+    language: 'ts',
+    week: 6,
+    tags: ['nextjs', 'setup', 'fetch'],
+    prompt:
+      'Create a Next.js app in web/ with TypeScript and CSS Modules, and write one fetch helper that adds the JWT, times out after 10 seconds, and turns errors into readable messages.',
+    notes:
+      'NEXT_PUBLIC_ variables are baked into the browser code, so only put public values there (the API URL), never secrets. One helper means every request handles errors the same way.',
+    code: `// npx create-next-app@latest web --ts --eslint --app --src-dir --no-tailwind
+// web/.env.local:  NEXT_PUBLIC_API_URL=http://localhost:4000
+
+export const API_URL = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:4000";
+
+export async function apiFetch<T>(path: string, { method = "GET", body, token, signal }: Options = {}) {
+  const headers: Record<string, string> = {};
+  if (body !== undefined) headers["Content-Type"] = "application/json";
+  if (token) headers.Authorization = "Bearer " + token;
+
+  let res: Response;
+  try {
+    res = await fetch(API_URL + path, { method, headers,
+      body: body === undefined ? undefined : JSON.stringify(body),
+      signal: signal ? AbortSignal.any([signal, AbortSignal.timeout(10_000)]) : AbortSignal.timeout(10_000) });
+  } catch {
+    throw new ApiError("Can't reach the server. Check your connection and try again.", 0);
+  }
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new ApiError(data.error ?? "Request failed", res.status);
+  return data as T;
+}`,
+  },
+  {
+    title: 'Step 13: Login session + guest mode in the browser',
+    language: 'tsx',
+    week: 6,
+    tags: ['session', 'localstorage', 'auth', 'nextjs'],
+    prompt:
+      'Keep the login in localStorage with three modes: logged out, guest (read-only) and user (with token). Redirect logged-out visitors to /login, and treat an expired token as logged out.',
+    notes:
+      'useSyncExternalStore reads localStorage safely (no hydration mismatch) and updates every tab. The UI hides edit buttons from guests, but the SERVER is what actually blocks them: hidden buttons are not security.',
+    code: `type Session =
+  | { mode: "loading" } | { mode: "out" } | { mode: "guest" }
+  | { mode: "user"; token: string; user: User };
+
+const session = useSyncExternalStore(subscribe, getSnapshot, () => ({ mode: "loading" }));
+
+const login = async (email: string, password: string) => {
+  const { token, user } = await apiFetch<AuthResponse>("/api/auth/login",
+    { method: "POST", body: { email, password } });
+  save({ mode: "user", token, user });
+};
+const continueAsGuest = () => save({ mode: "guest" });
+
+// AppShell: send logged-out visitors to the login page
+useEffect(() => {
+  if (session.mode === "out" && !onAuthPage) router.replace("/login");
+}, [session.mode, onAuthPage, router]);`,
+  },
+  {
+    title: 'Step 14: Sidebar that never reloads (layout)',
+    language: 'tsx',
+    week: 6,
+    tags: ['layout', 'app router', 'suspense', 'nextjs'],
+    prompt:
+      'Put a sidebar with search and the topic list on every page, in the root layout, so it keeps its state while moving between pages. Fix the Next 16 build error about usePathname outside Suspense.',
+    notes:
+      'Anything in app/layout.tsx stays mounted across navigation; only {children} changes. A client component that reads the URL (usePathname, useParams, useSearchParams) must sit inside <Suspense> or next build fails.',
+    code: `// web/src/app/layout.tsx
+export default function RootLayout({ children }: { children: React.ReactNode }) {
+  return (
+    <html lang="en">
+      <body>
+        <SessionProvider>
+          <Suspense fallback={<div className="splash">Loading…</div>}>
+            <AppShell>{children}</AppShell>   {/* sidebar lives in here */}
+          </Suspense>
+        </SessionProvider>
+      </body>
+    </html>
+  );
+}`,
+  },
+  {
+    title: 'Step 15: Pages with loading, error and empty states',
+    language: 'tsx',
+    week: 6,
+    tags: ['useparams', 'states', 'ux', 'nextjs'],
+    prompt:
+      'Build /entries/[id] that loads one entry by the id in the URL and shows a loading message, an error with a Retry button, a "not found" message, and the entry with a Copy button.',
+    notes:
+      'Handle all four states on every screen that loads data. Make one useLoad hook that tracks loading/ready/error, ignores late responses from an older request, and offers retry().',
+    code: `"use client";
+import { useParams } from "next/navigation";
+
+export default function EntryPage() {
+  const { id } = useParams<{ id: string }>();
+  const { getEntry, version } = useVault();
+  const entry = useLoad(\`entry:\${id}:\${version}\`, (signal) => getEntry(id, signal));
+
+  if (entry.status === "loading") return <StatusBox kind="loading">Loading entry…</StatusBox>;
+  if (entry.status === "error")
+    return <StatusBox kind="error" onRetry={entry.retry}>{entry.error}</StatusBox>;
+
+  return (
+    <article>
+      <h1>{entry.data.title}</h1>
+      <CodeBlock code={entry.data.code} language={entry.data.language} />
+    </article>
+  );
+}`,
+  },
+  {
+    title: 'Step 16: Forms for create and edit + debounced search',
+    language: 'tsx',
+    week: 6,
+    tags: ['forms', 'crud', 'debounce', 'search'],
+    prompt:
+      'Make one form component used for both new and edit, with client-side checks and server error messages. Then debounce the sidebar search so it only searches 300 ms after I stop typing.',
+    notes:
+      'Check on the client for fast feedback, but the server must check again: the client can be bypassed. Debouncing: each keystroke restarts the timer and the cleanup cancels the last one, so "useState" sends 1 request, not 8.',
+    code: `const submit = async (e: FormEvent) => {
+  e.preventDefault();
+  if (!values.title.trim()) return setError("Give the entry a title.");
+  setSaving(true);
+  try {
+    await onSubmit(values);            // createEntry or updateEntry
+  } catch (err) {
+    setError(err instanceof Error ? err.message : "Could not save the entry.");
+    setSaving(false);
+  }
+};
+
+export function useDebouncedValue<T>(value: T, delay = 300): T {
+  const [debounced, setDebounced] = useState(value);
+  useEffect(() => {
+    const timer = setTimeout(() => setDebounced(value), delay);
+    return () => clearTimeout(timer);
+  }, [value, delay]);
+  return debounced;
+}`,
+  },
+  {
+    title: 'Step 17: Deploy the API on Render',
+    language: 'bash',
+    week: 6,
+    tags: ['deploy', 'render', 'atlas', 'env'],
+    prompt:
+      'Deploy my Express API from the api/ folder of my GitHub repo to Render with a render.yaml blueprint, with secrets in Render\'s dashboard and rate limits working behind Render\'s proxies.',
+    notes:
+      'Atlas → Network Access → allow 0.0.0.0/0 (Render free has no fixed IP). Build with --omit=dev or Jest\'s native module can fail the build. Render puts 3 proxies in front of the app: trust exactly 3 hops or the rate limiter counts the load balancers instead of visitors. Free plan sleeps after 15 min (first request ~30-50 s).',
+    code: `# render.yaml (repo root)
+services:
+  - type: web
+    name: code-vault-api
+    runtime: node
+    plan: free
+    rootDir: api
+    buildCommand: npm ci --omit=dev
+    startCommand: npm start
+    healthCheckPath: /api/health
+    envVars:
+      - key: NODE_VERSION
+        value: "22"
+      - key: TRUST_PROXY_HOPS
+        value: "3"
+      - key: JWT_SECRET
+        generateValue: true      # new random secret for production
+      - key: MONGODB_URI
+        sync: false              # typed into the dashboard, never committed
+      - key: CLIENT_URL
+        sync: false              # your exact Vercel URL
+
+# Render: New + → Blueprint → pick the repo → fill the sync:false values → Apply`,
+  },
+  {
+    title: 'Step 18: Deploy the site on Vercel + lock CORS',
+    language: 'bash',
+    week: 6,
+    tags: ['deploy', 'vercel', 'cors'],
+    prompt:
+      'Deploy the Next.js app in web/ to Vercel pointed at my Render API, then allow only my exact Vercel URL in the API\'s CORS settings.',
+    notes:
+      'Root Directory must be web/. After deploying, set CLIENT_URL on Render to the exact site URL (https, no trailing slash): no wildcard. Then audit live in a private window: guest, signup, CRUD, search, and the 6th wrong login returning 429.',
+    code: `# Vercel: Add New → Project → import the repo
+#   Root Directory:  web
+#   Environment:     NEXT_PUBLIC_API_URL = https://code-vault-api.onrender.com
+#   → Deploy
+
+# Render → code-vault-api → Environment
+CLIENT_URL=https://w6-cap.vercel.app
+
+// api/app.js: exact allowlist, never '*'
+const allowedOrigins = process.env.CLIENT_URL.split(',').map((o) => o.trim());
+app.use(cors({ origin: allowedOrigins }));
+
+# Live checks
+curl https://code-vault-api.onrender.com/api/health          # {"ok":true}
+curl -H "Origin: https://evil.example" -I .../api/health     # no Allow-Origin header`,
+  },
+];

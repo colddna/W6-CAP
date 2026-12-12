@@ -11,7 +11,8 @@
     "start": "node --env-file-if-exists=.env server.js",
     "dev": "nodemon --exec \"node --env-file-if-exists=.env server.js\"",
     "test": "node --env-file-if-exists=.env --experimental-vm-modules node_modules/jest/bin/jest.js",
-    "seed:showcase": "node --env-file-if-exists=.env scripts/seedShowcase.js"
+    "seed:showcase": "node --env-file-if-exists=.env scripts/seedShowcase.js",
+    "add:guide": "node --env-file-if-exists=.env scripts/addBuildGuide.js"
   },
   "dependencies": {
     "bcryptjs": "^3.0.3",

@@ -4,7 +4,7 @@
 
 When you build with an AI assistant, the code is only half of what's worth keeping. The other half is the prompt that got you there. Code Vault saves both side by side, sorted into topics, so a month later you can find the snippet *and* remember how to ask for it again.
 
-**[Try it live →](https://w6-cap.vercel.app)** No account needed: click **Continue as guest** to browse a sample vault.
+**[Try it live →](https://w6-cap.vercel.app)** No account needed: click **Continue as guest** to browse a sample vault, including an 18-step guide (under **NEXT.JS**) to building an app like this one.
 
 ---
 
@@ -74,6 +74,7 @@ Then:
 
 ```bash
 npm run seed:showcase   # creates the guest showcase vault and fills in SHOWCASE_USER_ID
+npm run add:guide -- you@example.com   # optional: copy the 18-step build guide into your account
 npm run dev             # API on http://localhost:4000
 ```
 

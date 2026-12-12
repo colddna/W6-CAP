@@ -1,6 +1,8 @@
 // The predefined entries guests see in the showcase vault.
 // Edit this file and run `npm run seed:showcase` again to reset the showcase to it.
 
+import { BUILD_GUIDE_ENTRIES, BUILD_GUIDE_TOPIC_DESCRIPTION } from './buildGuide.js';
+
 export const SHOWCASE_TOPICS = [
   {
     name: 'EXPO',
@@ -173,68 +175,9 @@ export async function getStaticPaths() {
   },
   {
     name: 'NEXT.JS',
-    description: 'React apps with Next.js: App Router, layouts, dynamic routes. (Built in Site GUI and Code Vault.)',
-    entries: [
-      {
-        title: 'Layout that never unmounts',
-        language: 'tsx',
-        week: 6,
-        tags: ['layout', 'app router', 'sidebar'],
-        prompt:
-          'Put a sidebar on every page that keeps its state (search text, open sections) while I move between pages.',
-        notes:
-          'Anything in app/layout.tsx stays mounted across navigations; only {children} swaps. In Next 16, a client component that reads usePathname must sit inside <Suspense> or the build fails.',
-        code: `import { Suspense } from "react";
-
-export default function RootLayout({ children }: { children: React.ReactNode }) {
-  return (
-    <html lang="en">
-      <body>
-        <Suspense fallback={<div>Loading…</div>}>
-          <AppShell>{children}</AppShell>
-        </Suspense>
-      </body>
-    </html>
-  );
-}`,
-      },
-      {
-        title: 'Dynamic route with useParams',
-        language: 'tsx',
-        week: 6,
-        tags: ['routing', 'useparams', 'client component'],
-        prompt: 'Make a page at /entries/[id] that loads the entry with that id from my API.',
-        notes: 'The folder name [id] becomes a URL parameter. In a client component, read it with useParams().',
-        code: `"use client";
-import { useParams } from "next/navigation";
-
-export default function EntryPage() {
-  const { id } = useParams<{ id: string }>();
-  const entry = useLoad(\`entry:\${id}\`, (signal) => getEntry(id, signal));
-
-  if (entry.status === "loading") return <p>Loading entry…</p>;
-  if (entry.status === "error") return <p>{entry.error}</p>;
-  return <h1>{entry.data.title}</h1>;
-}`,
-      },
-      {
-        title: 'Debounced search input',
-        language: 'ts',
-        week: 6,
-        tags: ['debounce', 'search', 'hooks'],
-        prompt: 'Only search after I stop typing for a moment, instead of sending a request on every keystroke.',
-        notes:
-          'Each keystroke restarts the timer; the cleanup function cancels the previous one. Typing "useState" quickly sends one request instead of eight.',
-        code: `export function useDebouncedValue<T>(value: T, delay = 300): T {
-  const [debounced, setDebounced] = useState(value);
-  useEffect(() => {
-    const timer = setTimeout(() => setDebounced(value), delay);
-    return () => clearTimeout(timer);
-  }, [value, delay]);
-  return debounced;
-}`,
-      },
-    ],
+    description: BUILD_GUIDE_TOPIC_DESCRIPTION,
+    // The step-by-step build guide lives in buildGuide.js, shared with scripts/addBuildGuide.js.
+    entries: BUILD_GUIDE_ENTRIES,
   },
   {
     name: 'EXPRESS & MONGODB',
