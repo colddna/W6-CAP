@@ -1,0 +1,239 @@
+import request from 'supertest';
+import app from '../../app.js';
+import { connectTestDb, clearTestDb, disconnectTestDb } from '../testDb.js';
+import { resetRateLimits } from '../../routes/auth.js';
+
+beforeAll(async () => {
+  await connectTestDb();
+});
+
+afterEach(async () => {
+  await clearTestDb();
+  await resetRateLimits();
+  delete process.env.SHOWCASE_USER_ID;
+});
+
+afterAll(async () => {
+  await disconnectTestDb();
+});
+
+// Sign up through the real route; returns { token, user, auth } where auth is the header value.
+async function signUp(email = 'me@example.com', name = 'Me') {
+  const res = await request(app).post('/api/auth/signup').send({ email, password: 'password123', name });
+  return { ...res.body, auth: `Bearer ${res.body.token}` };
+}
+
+async function topicsOf(auth) {
+  const res = await request(app).get('/api/topics').set('Authorization', auth);
+  return res.body;
+}
+
+async function addEntry(auth, fields) {
+  return request(app).post('/api/entries').set('Authorization', auth).send(fields);
+}
+
+describe('auth', () => {
+  test('signup logs you in and creates the 3 starter topics', async () => {
+    const res = await request(app)
+      .post('/api/auth/signup')
+      .send({ email: 'new@example.com', password: 'password123', name: 'New' });
+    expect(res.status).toBe(201);
+    expect(res.body.token).toBeDefined();
+    expect(res.body.user.password).toBeUndefined();
+
+    const topics = await topicsOf(`Bearer ${res.body.token}`);
+    expect(topics.map((t) => t.name)).toEqual(['EXPO', 'ASTRO', 'NEXT.JS']);
+    expect(topics.every((t) => t.entryCount === 0)).toBe(true);
+  });
+
+  test('login returns a token for the right password and 401 for the wrong one', async () => {
+    await signUp('login@example.com');
+    const ok = await request(app).post('/api/auth/login').send({ email: 'login@example.com', password: 'password123' });
+    expect(ok.status).toBe(200);
+    expect(ok.body.token).toBeDefined();
+
+    const bad = await request(app).post('/api/auth/login').send({ email: 'login@example.com', password: 'nope-nope' });
+    expect(bad.status).toBe(401);
+  });
+});
+
+describe('topics', () => {
+  test('create, rename and delete a topic; deleting removes its entries', async () => {
+    const { auth } = await signUp();
+
+    const created = await request(app).post('/api/topics').set('Authorization', auth).send({ name: 'Express' });
+    expect(created.status).toBe(201);
+    expect(created.body.order).toBe(3);
+
+    const dupe = await request(app).post('/api/topics').set('Authorization', auth).send({ name: 'express' });
+    expect(dupe.status).toBe(409);
+
+    const renamed = await request(app)
+      .put(`/api/topics/${created.body._id}`)
+      .set('Authorization', auth)
+      .send({ name: 'Express & MongoDB' });
+    expect(renamed.body.name).toBe('Express & MongoDB');
+
+    await addEntry(auth, { title: 'Router', code: 'express.Router()', topicId: created.body._id });
+    const removed = await request(app).delete(`/api/topics/${created.body._id}`).set('Authorization', auth);
+    expect(removed.status).toBe(200);
+    expect(removed.body.entriesDeleted).toBe(1);
+
+    const list = await request(app).get('/api/entries').set('Authorization', auth);
+    expect(list.body).toHaveLength(0);
+  });
+
+  test('needs a login', async () => {
+    const res = await request(app).get('/api/topics');
+    expect(res.status).toBe(401);
+  });
+});
+
+describe('entries', () => {
+  test('full CRUD on an entry', async () => {
+    const { auth } = await signUp();
+    const [expo] = await topicsOf(auth);
+
+    const created = await addEntry(auth, {
+      title: 'Long press to mark done',
+      code: '<Pressable onLongPress={markDone}>',
+      language: 'jsx',
+      prompt: 'Add a long press that asks before marking a task done',
+      notes: 'Uses Alert.alert for the confirm',
+      tags: 'gesture, Expo, gesture',
+      week: '5',
+      topicId: expo._id,
+    });
+    expect(created.status).toBe(201);
+    expect(created.body.tags).toEqual(['gesture', 'expo']);
+    expect(created.body.week).toBe(5);
+    expect(created.body.topicId.name).toBe('EXPO');
+
+    const id = created.body._id;
+    const one = await request(app).get(`/api/entries/${id}`).set('Authorization', auth);
+    expect(one.body.code).toBe('<Pressable onLongPress={markDone}>');
+
+    const inTopic = await request(app).get(`/api/entries?topic=${expo._id}`).set('Authorization', auth);
+    expect(inTopic.body).toHaveLength(1);
+    expect(inTopic.body[0].preview).toContain('Pressable');
+
+    const updated = await request(app).put(`/api/entries/${id}`).set('Authorization', auth).send({ title: 'Long press' });
+    expect(updated.body.title).toBe('Long press');
+
+    const topics = await topicsOf(auth);
+    expect(topics[0].entryCount).toBe(1);
+
+    const deleted = await request(app).delete(`/api/entries/${id}`).set('Authorization', auth);
+    expect(deleted.status).toBe(200);
+    const gone = await request(app).get(`/api/entries/${id}`).set('Authorization', auth);
+    expect(gone.status).toBe(404);
+  });
+
+  test('rejects missing fields, bad languages and other users\' topics', async () => {
+    const me = await signUp('me@example.com');
+    const them = await signUp('them@example.com');
+    const [theirTopic] = await topicsOf(them.auth);
+    const [myTopic] = await topicsOf(me.auth);
+
+    expect((await addEntry(me.auth, { code: 'x', topicId: myTopic._id })).status).toBe(400);
+    expect((await addEntry(me.auth, { title: 'x', code: 'x', language: 'cobol', topicId: myTopic._id })).status).toBe(400);
+    expect((await addEntry(me.auth, { title: 'x', code: 'x', topicId: theirTopic._id })).status).toBe(400);
+  });
+
+  test('you cannot read, edit or delete someone else\'s entry', async () => {
+    const me = await signUp('me@example.com');
+    const them = await signUp('them@example.com');
+    const [theirTopic] = await topicsOf(them.auth);
+    const theirs = await addEntry(them.auth, { title: 'Secret', code: 'x', topicId: theirTopic._id });
+    const url = `/api/entries/${theirs.body._id}`;
+
+    expect((await request(app).get(url).set('Authorization', me.auth)).status).toBe(404);
+    expect((await request(app).put(url).set('Authorization', me.auth).send({ title: 'Hacked' })).status).toBe(404);
+    expect((await request(app).delete(url).set('Authorization', me.auth)).status).toBe(404);
+  });
+});
+
+describe('search (untaught feature)', () => {
+  test('ranks a title match above a match buried in the code, and only searches my entries', async () => {
+    const me = await signUp('me@example.com');
+    const them = await signUp('them@example.com');
+    const [topic] = await topicsOf(me.auth);
+    const [theirTopic] = await topicsOf(them.auth);
+
+    await addEntry(me.auth, { title: 'Fetch weather', code: 'const jwt = null; // unrelated', topicId: topic._id });
+    await addEntry(me.auth, { title: 'JWT login route', code: 'jwt.sign(payload, secret)', tags: 'auth', topicId: topic._id });
+    await addEntry(me.auth, { title: 'Swipe to delete', code: 'PanResponder', topicId: topic._id });
+    await addEntry(them.auth, { title: 'JWT their notes', code: 'jwt', topicId: theirTopic._id });
+
+    const res = await request(app).get('/api/entries/search?q=jwt').set('Authorization', me.auth);
+    expect(res.status).toBe(200);
+    expect(res.body.mode).toBe('ranked');
+    expect(res.body.results.map((r) => r.title)).toEqual(['JWT login route', 'Fetch weather']);
+  });
+
+  test('falls back to a partial match when no whole word matches', async () => {
+    const { auth } = await signUp();
+    const [topic] = await topicsOf(auth);
+    await addEntry(auth, { title: 'Counter', code: 'const [n, setN] = useState(0)', topicId: topic._id });
+
+    const res = await request(app).get('/api/entries/search?q=useSta').set('Authorization', auth);
+    expect(res.body.mode).toBe('partial');
+    expect(res.body.results[0].title).toBe('Counter');
+  });
+
+  test('needs search text', async () => {
+    const { auth } = await signUp();
+    const res = await request(app).get('/api/entries/search?q=').set('Authorization', auth);
+    expect(res.status).toBe(400);
+  });
+});
+
+describe('guest browsing', () => {
+  test('guests can read the showcase vault without logging in', async () => {
+    const owner = await signUp('showcase@example.com');
+    const [topic] = await topicsOf(owner.auth);
+    const entry = await addEntry(owner.auth, { title: 'Islands', code: '<Counter client:load />', topicId: topic._id });
+    process.env.SHOWCASE_USER_ID = owner.user.id;
+
+    const topics = await request(app).get('/api/public/topics');
+    expect(topics.status).toBe(200);
+    expect(topics.body[0].entryCount).toBe(1);
+
+    const list = await request(app).get(`/api/public/entries?topic=${topic._id}`);
+    expect(list.body[0].title).toBe('Islands');
+
+    const one = await request(app).get(`/api/public/entries/${entry.body._id}`);
+    expect(one.body.code).toBe('<Counter client:load />');
+
+    const search = await request(app).get('/api/public/entries/search?q=islands');
+    expect(search.body.results).toHaveLength(1);
+  });
+
+  test('guests only see the showcase account, not other users', async () => {
+    const owner = await signUp('showcase@example.com');
+    const other = await signUp('other@example.com');
+    const [otherTopic] = await topicsOf(other.auth);
+    const privateEntry = await addEntry(other.auth, { title: 'Private', code: 'x', topicId: otherTopic._id });
+    process.env.SHOWCASE_USER_ID = owner.user.id;
+
+    expect((await request(app).get(`/api/public/entries/${privateEntry.body._id}`)).status).toBe(404);
+  });
+
+  test('guests cannot change anything', async () => {
+    const owner = await signUp('showcase@example.com');
+    const [topic] = await topicsOf(owner.auth);
+    const entry = await addEntry(owner.auth, { title: 'Keep me', code: 'x', topicId: topic._id });
+    process.env.SHOWCASE_USER_ID = owner.user.id;
+
+    expect((await request(app).post('/api/public/entries').send({ title: 'x' })).status).toBe(404);
+    expect((await request(app).post('/api/entries').send({ title: 'x', code: 'x', topicId: topic._id })).status).toBe(401);
+    expect((await request(app).put(`/api/entries/${entry.body._id}`).send({ title: 'x' })).status).toBe(401);
+    expect((await request(app).delete(`/api/entries/${entry.body._id}`)).status).toBe(401);
+    expect((await request(app).post('/api/topics').send({ name: 'x' })).status).toBe(401);
+  });
+
+  test('says so when the showcase is not set up', async () => {
+    const res = await request(app).get('/api/public/topics');
+    expect(res.status).toBe(503);
+  });
+});

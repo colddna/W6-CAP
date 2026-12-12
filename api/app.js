@@ -1,0 +1,44 @@
+import express from 'express';
+import cors from 'cors';
+import morgan from 'morgan';
+import { errorHandler } from './middleware/errorHandler.js';
+import authRouter from './routes/auth.js';
+import topicsRouter from './routes/topics.js';
+import entriesRouter from './routes/entries.js';
+import publicRouter from './routes/public.js';
+
+// Builds the Express app without connecting to MongoDB or listening on a port,
+// so tests can import it and send requests straight to it with Supertest.
+const app = express();
+
+if (process.env.NODE_ENV !== 'test') {
+  app.use(morgan('dev'));
+}
+
+// Only the Next.js site may call this API from a browser.
+// CLIENT_URL can list several origins separated by commas (e.g. localhost and the live site).
+const allowedOrigins = (process.env.CLIENT_URL ?? 'http://localhost:3000')
+  .split(',')
+  .map((o) => o.trim())
+  .filter(Boolean);
+app.use(cors({ origin: allowedOrigins }));
+
+app.use(express.json({ limit: '200kb' }));
+
+app.get('/api/health', (req, res) => {
+  res.json({ ok: true });
+});
+
+app.use('/api/auth', authRouter);
+app.use('/api/topics', topicsRouter);
+app.use('/api/entries', entriesRouter);
+// Read-only routes for guests: no login, showcase vault only.
+app.use('/api/public', publicRouter);
+
+app.use((req, res) => {
+  res.status(404).json({ error: 'Not found' });
+});
+
+app.use(errorHandler);
+
+export default app;
