@@ -71,6 +71,45 @@ describe('auth', () => {
   });
 });
 
+describe('tampered tokens', () => {
+  test('editing the middle part (payload) of a real token gets 401, not 500', async () => {
+    const { token } = await signUp();
+    // Change the payload's 2nd character: it encodes the opening {" of the JSON, so the
+    // payload no longer parses, the exact case that used to crash with a 500.
+    const [header, payload, signature] = token.split('.');
+    const edited = payload[0] + (payload[1] === 'A' ? 'B' : 'A') + payload.slice(2);
+    const tampered = [header, edited, signature].join('.');
+
+    const res = await request(app).get('/api/topics').set('Authorization', `Bearer ${tampered}`);
+    expect(res.status).toBe(401);
+    expect(res.body).toEqual({ error: 'Invalid token' });
+  });
+
+  test('changing any single character anywhere in the token never gets in and never causes a 500', async () => {
+    const { token } = await signUp();
+    expect((await request(app).get('/api/topics').set('Authorization', `Bearer ${token}`)).status).toBe(200);
+
+    // The last character of a base64 segment can carry unused bits, so a change there may decode
+    // to the exact same bytes and still be valid (the token's content is unchanged). Every other
+    // change must be refused with 401, and nothing may ever crash the server.
+    const segmentEnds = new Set();
+    token.split('.').reduce((start, part) => {
+      segmentEnds.add(start + part.length - 1);
+      return start + part.length + 1;
+    }, 0);
+
+    const problems = [];
+    for (let i = 0; i < token.length; i++) {
+      if (token[i] === '.') continue;
+      const tampered = token.slice(0, i) + (token[i] === 'A' ? 'B' : 'A') + token.slice(i + 1);
+      const { status } = await request(app).get('/api/topics').set('Authorization', `Bearer ${tampered}`);
+      const allowed = status === 401 || (status === 200 && segmentEnds.has(i));
+      if (!allowed) problems.push(`char ${i} → ${status}`);
+    }
+    expect(problems).toEqual([]);
+  });
+});
+
 describe('rate limits', () => {
   test('the 6th login attempt in a minute is blocked with 429', async () => {
     const tries = [];

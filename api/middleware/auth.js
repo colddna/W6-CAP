@@ -28,10 +28,10 @@ export function requireAuth(req, res, next) {
     if (err.name === 'TokenExpiredError') {
       return res.status(401).json({ error: 'Token expired' });
     }
-    if (err.name === 'JsonWebTokenError' || err.name === 'NotBeforeError') {
-      return res.status(401).json({ error: 'Invalid token' });
-    }
-    // Anything else is unexpected: let the error handler log it and respond 500.
-    return next(err);
+    // Any other failure here is a bad token, never a server fault: the secret was checked above.
+    // That includes tokens whose middle part was edited: it then decodes to broken JSON, and
+    // jsonwebtoken throws a plain SyntaxError (not a JsonWebTokenError) before checking the
+    // signature. Treating only JsonWebTokenError as 401 turned those into 500s.
+    return res.status(401).json({ error: 'Invalid token' });
   }
 }
