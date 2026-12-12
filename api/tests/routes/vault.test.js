@@ -1,4 +1,5 @@
 import request from 'supertest';
+import jwt from 'jsonwebtoken';
 import app from '../../app.js';
 import { connectTestDb, clearTestDb, disconnectTestDb } from '../testDb.js';
 import { resetRateLimits } from '../../routes/auth.js';
@@ -107,6 +108,54 @@ describe('tampered tokens', () => {
       if (!allowed) problems.push(`char ${i} → ${status}`);
     }
     expect(problems).toEqual([]);
+  });
+});
+
+describe('logout', () => {
+  const login = async (email) =>
+    (await request(app).post('/api/auth/login').send({ email, password: 'password123' })).body.token;
+  const topicsWith = (token) => request(app).get('/api/topics').set('Authorization', `Bearer ${token}`);
+
+  test('a token copied before logout stops working after logout', async () => {
+    await signUp('replay@example.com');
+    const token = await login('replay@example.com');
+    expect((await topicsWith(token)).status).toBe(200);
+
+    const out = await request(app).post('/api/auth/logout').set('Authorization', `Bearer ${token}`);
+    expect(out.status).toBe(200);
+    expect(out.body).toEqual({ message: 'Logged out' });
+
+    const replay = await topicsWith(token);
+    expect(replay.status).toBe(401);
+    expect(replay.body).toEqual({ error: 'Logged out. Please log in again.' });
+    const write = await request(app).post('/api/topics').set('Authorization', `Bearer ${token}`).send({ name: 'x' });
+    expect(write.status).toBe(401);
+  });
+
+  test('logging out ends only that session, not the same user on another device', async () => {
+    await signUp('two@example.com');
+    const laptop = await login('two@example.com');
+    const phone = await login('two@example.com');
+    await request(app).post('/api/auth/logout').set('Authorization', `Bearer ${laptop}`);
+
+    expect((await topicsWith(laptop)).status).toBe(401);
+    expect((await topicsWith(phone)).status).toBe(200);
+  });
+
+  test('logout needs a valid token, and logging out twice is harmless', async () => {
+    expect((await request(app).post('/api/auth/logout')).status).toBe(401);
+
+    const { token } = await signUp('twice@example.com');
+    const first = await request(app).post('/api/auth/logout').set('Authorization', `Bearer ${token}`);
+    const second = await request(app).post('/api/auth/logout').set('Authorization', `Bearer ${token}`);
+    expect(first.status).toBe(200);
+    expect(second.status).toBe(401);   // the token is already logged out
+  });
+
+  test('a correctly signed token without an id (jti) is refused, since it could never be logged out', async () => {
+    const { user } = await signUp('nojti@example.com');
+    const old = jwt.sign({ sub: user.id, email: user.email, role: 'user' }, process.env.JWT_SECRET, { expiresIn: '1d' });
+    expect((await topicsWith(old)).status).toBe(401);
   });
 });
 

@@ -224,20 +224,43 @@ router.post('/login', limiter(), async (req, res) => {
     prompt:
       'Write Express middleware that requires "Authorization: Bearer <token>", verifies the JWT with HS256 only, puts the payload on req.user, and returns 401 for missing, invalid or expired tokens.',
     notes:
-      'Put router.use(requireAuth) at the TOP of every private router: every route below it is protected, including ones you add later. Pinning algorithms: [\'HS256\'] blocks "alg: none" forged tokens.',
+      'Put router.use(requireAuth) at the TOP of every private router: every route below it is protected, including ones you add later. Pinning algorithms: [\'HS256\'] blocks "alg: none" forged tokens. A JWT keeps working until it expires, so deleting it from the browser is NOT a logout: anyone who copied it can keep using the account. Give each token an id (jti) and have /logout record it; a TTL index cleans the list up by itself. Return 401 for every verify failure: an edited payload throws a plain SyntaxError, which must not become a 500.',
     code: `import jwt from 'jsonwebtoken';
 
-export function requireAuth(req, res, next) {
+export async function requireAuth(req, res, next) {
   const match = req.headers.authorization?.match(/^Bearer\\s+(\\S+)$/i);
   if (!match) return res.status(401).json({ error: 'Authorization header missing' });
+  let payload;
   try {
-    req.user = jwt.verify(match[1], process.env.JWT_SECRET, { algorithms: ['HS256'] });
-    next();
+    payload = jwt.verify(match[1], process.env.JWT_SECRET, { algorithms: ['HS256'] });
   } catch (err) {
     const msg = err.name === 'TokenExpiredError' ? 'Token expired' : 'Invalid token';
-    res.status(401).json({ error: msg });
+    return res.status(401).json({ error: msg });   // EVERY verify failure is 401, never 500
   }
+  // Logged-out tokens are refused even though they're still signed and unexpired
+  if (typeof payload.jti !== 'string') return res.status(401).json({ error: 'Invalid token' });
+  if (await RevokedToken.exists({ jti: payload.jti })) {
+    return res.status(401).json({ error: 'Logged out. Please log in again.' });
+  }
+  req.user = payload;
+  next();
 }
+
+// models/RevokedToken.js: logged-out token ids, auto-deleted when the token would expire anyway
+const schema = new mongoose.Schema({
+  jti: { type: String, required: true, unique: true },
+  expiresAt: { type: Date, required: true, index: { expires: 0 } },   // TTL index
+});
+
+// routes/auth.js: give every token its own id...
+jwt.sign(payload, process.env.JWT_SECRET, { expiresIn: '1d', jwtid: crypto.randomUUID() });
+// ...and a real logout that ends this one session on the server
+router.post('/logout', requireAuth, async (req, res) => {
+  await RevokedToken.updateOne({ jti: req.user.jti },
+    { $setOnInsert: { jti: req.user.jti, expiresAt: new Date(req.user.exp * 1000) } }, { upsert: true });
+  res.json({ message: 'Logged out' });
+});
+// Website: the Log out button POSTs /api/auth/logout with the token, then clears localStorage
 
 // routes/entries.js
 router.use(requireAuth);   // every route in this file now needs a login`,

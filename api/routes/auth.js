@@ -1,6 +1,9 @@
 import express from 'express';
 import bcrypt from 'bcryptjs';
 import jwt from 'jsonwebtoken';
+import crypto from 'node:crypto';
+import { requireAuth } from '../middleware/auth.js';
+import RevokedToken from '../models/RevokedToken.js';
 import { rateLimit, MemoryStore } from 'express-rate-limit';
 import User from '../models/User.js';
 import Topic, { STARTER_TOPICS } from '../models/Topic.js';
@@ -10,7 +13,8 @@ function signToken(user) {
   return jwt.sign(
     { sub: user._id, email: user.email, role: user.role },
     process.env.JWT_SECRET,
-    { expiresIn: '1d' }
+    // jwtid: a unique id for this token, so logout can end this one session (see /logout).
+    { expiresIn: '1d', jwtid: crypto.randomUUID() }
   );
 }
 
@@ -149,6 +153,24 @@ router.post('/login', loginLimiter, async (req, res) => {
 
     // 4. Send a token and a hand-built user object, so the password hash is never included.
     return res.status(200).json({ token: signToken(user), user: publicUser(user) });
+  } catch (err) {
+    console.error(err);
+    return res.status(500).json({ error: 'Something went wrong' });
+  }
+});
+
+// Ends this session on the server, not just in the browser. A JWT would otherwise keep working
+// until it expires, so a copied token could still be used after the user logged out.
+// The token's id is recorded until its expiry; requireAuth refuses it from then on.
+router.post('/logout', requireAuth, async (req, res) => {
+  try {
+    // An upsert, so logging out twice with the same token is harmless.
+    await RevokedToken.updateOne(
+      { jti: req.user.jti },
+      { $setOnInsert: { jti: req.user.jti, expiresAt: new Date(req.user.exp * 1000) } },
+      { upsert: true }
+    );
+    return res.status(200).json({ message: 'Logged out' });
   } catch (err) {
     console.error(err);
     return res.status(500).json({ error: 'Something went wrong' });

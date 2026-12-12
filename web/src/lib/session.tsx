@@ -125,7 +125,16 @@ export function SessionProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const continueAsGuest = useCallback(() => save({ mode: "guest" }), []);
-  const logout = useCallback(() => save(null), []);
+  // Ends the session on the server too, so a copy of the token stops working (not just this
+  // browser's copy). The browser is cleared right away; the request finishes in the background,
+  // and a failure (offline, token already expired) changes nothing for the user.
+  const logout = useCallback(() => {
+    const current = getSnapshot();
+    if (current.mode === "user") {
+      apiFetch("/api/auth/logout", { method: "POST", token: current.token }).catch(() => {});
+    }
+    save(null);
+  }, []);
 
   const value = useMemo(
     () => ({ session, login, signup, continueAsGuest, logout }),
