@@ -437,37 +437,100 @@ export default function EntryPage() {
 }`,
   },
   {
-    title: 'Step 16: Forms for create and edit + debounced search',
+    title: 'Step 16: Forms for create and edit',
     language: 'tsx',
     week: 6,
-    tags: ['forms', 'crud', 'debounce', 'search'],
+    tags: ['forms', 'crud', 'validation'],
     prompt:
-      'Make one form component used for both new and edit, with client-side checks and server error messages. Then debounce the sidebar search so it only searches 300 ms after I stop typing.',
+      'Make one form component used for both new and edit entries, with client-side checks, a Saving… state, and the server\'s error message shown above the buttons.',
     notes:
-      'Check on the client for fast feedback, but the server must check again: the client can be bypassed. Debouncing: each keystroke restarts the timer and the cleanup cancels the last one, so "useState" sends 1 request, not 8.',
-    code: `const submit = async (e: FormEvent) => {
-  e.preventDefault();
-  if (!values.title.trim()) return setError("Give the entry a title.");
-  setSaving(true);
-  try {
-    await onSubmit(values);            // createEntry or updateEntry
-  } catch (err) {
-    setError(err instanceof Error ? err.message : "Could not save the entry.");
-    setSaving(false);
-  }
-};
+      'One form, two pages: /entries/new passes an empty entry and createEntry, /entries/[id]/edit passes the loaded entry and updateEntry. Check on the client for fast feedback, but the server must check again: the client can be bypassed.',
+    code: `export function EntryForm({ initial, submitLabel, onSubmit }: Props) {
+  const [values, setValues] = useState<EntryInput>(initial);
+  const [error, setError] = useState("");
+  const [saving, setSaving] = useState(false);
 
+  const submit = async (e: FormEvent) => {
+    e.preventDefault();
+    setError("");
+    if (!values.title.trim()) return setError("Give the entry a title.");
+    if (!values.topicId) return setError("Pick a topic.");
+    if (!values.code.trim()) return setError("Paste in the code.");
+    setSaving(true);
+    try {
+      await onSubmit(values);              // createEntry or updateEntry
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not save the entry.");
+      setSaving(false);
+    }
+  };
+  // ...inputs for title, topic, language, week, code, prompt, notes, tags
+}
+
+// app/entries/new/page.tsx
+<EntryForm initial={EMPTY} submitLabel="Save entry"
+  onSubmit={async (input) => router.push("/entries/" + (await createEntry(input))._id)} />`,
+  },
+  {
+    title: 'Step 17: Live search box wired to the API',
+    language: 'tsx',
+    week: 6,
+    tags: ['search', 'debounce', 'abortcontroller', 'ranked'],
+    prompt:
+      'Wire the sidebar search box to GET /api/entries/search. Wait until I stop typing for 300 ms, cancel any older request that is still running, and show Searching…, an error with Retry, "No results", or the results best match first with their topic. Say when they are only partial matches.',
+    notes:
+      'This is what turns Step 09 (search on the server) into real search on screen. Three pieces work together: (1) useDebouncedValue waits for a pause; (2) useLoad is keyed on the search text, so a new search aborts the old fetch with AbortController and a slow old response can never overwrite newer results; (3) the API answers { mode, results }: "ranked" = whole-word text-index match sorted by score, "partial" = the contains-match fallback. Esc clears the box. Because the panel lives in the layout (Step 14), the search survives moving between pages.',
+    code: `// 1. Wait until typing pauses
 export function useDebouncedValue<T>(value: T, delay = 300): T {
   const [debounced, setDebounced] = useState(value);
   useEffect(() => {
     const timer = setTimeout(() => setDebounced(value), delay);
-    return () => clearTimeout(timer);
+    return () => clearTimeout(timer);       // each keystroke cancels the last timer
   }, [value, delay]);
   return debounced;
-}`,
+}
+
+// 2. The API call (passes the AbortSignal through to fetch)
+const search = (q: string, signal?: AbortSignal) =>
+  apiFetch<SearchResult>("/api/entries/search?q=" + encodeURIComponent(q), { token, signal });
+
+// 3. The results list in the sidebar
+function SearchResults({ query }: { query: string }) {
+  const debounced = useDebouncedValue(query, 300);
+  const typing = debounced !== query;
+  // New key = new request; useLoad aborts the previous one.
+  const results = useLoad(debounced ? "search:" + debounced : null, (signal) => search(debounced, signal));
+
+  if (typing || results.status === "loading") return <p>Searching…</p>;
+  if (results.status === "error")
+    return <p>{results.error} <button onClick={results.retry}>Retry</button></p>;
+
+  const { results: hits, mode } = results.data;
+  if (hits.length === 0) return <p>No results for “{query}”.</p>;
+
+  return (
+    <>
+      <p>{hits.length} results{mode === "ranked" ? ", best match first" : " (partial matches)"}</p>
+      <ul>
+        {hits.map((hit) => (
+          <li key={hit._id}>
+            <Link href={"/entries/" + hit._id}>
+              {hit.title} <small>{hit.topicId?.name} · {hit.language}</small>
+            </Link>
+          </li>
+        ))}
+      </ul>
+    </>
+  );
+}
+
+// In the panel: show results while there is text, topics otherwise
+<input type="search" value={query} onChange={(e) => setQuery(e.target.value)}
+       onKeyDown={(e) => e.key === "Escape" && setQuery("")} maxLength={100} />
+{query.trim() ? <SearchResults query={query.trim()} /> : <TopicList />}`,
   },
   {
-    title: 'Step 17: Deploy the API on Render',
+    title: 'Step 18: Deploy the API on Render',
     language: 'bash',
     week: 6,
     tags: ['deploy', 'render', 'atlas', 'env'],
@@ -500,7 +563,7 @@ services:
 # Render: New + → Blueprint → pick the repo → fill the sync:false values → Apply`,
   },
   {
-    title: 'Step 18: Deploy the site on Vercel + lock CORS',
+    title: 'Step 19: Deploy the site on Vercel + lock CORS',
     language: 'bash',
     week: 6,
     tags: ['deploy', 'vercel', 'cors'],

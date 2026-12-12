@@ -2,7 +2,7 @@
 //
 //   npm run add:guide -- you@example.com
 //
-// Safe to run again: it replaces only entries whose titles match a guide step,
+// Safe to run again: it replaces earlier copies of the guide (entries in NEXT.JS titled "Step NN: ..."),
 // and never touches the account's other entries. Creates the NEXT.JS topic if it's missing.
 import mongoose from 'mongoose';
 import { loadConfig } from '../config/db.js';
@@ -40,8 +40,8 @@ try {
       });
     }
 
-    const titles = BUILD_GUIDE_ENTRIES.map((e) => e.title);
-    const { deletedCount } = await Entry.deleteMany({ userId: user._id, topicId: topic._id, title: { $in: titles } });
+    // Earlier copies of the guide, including steps that were renamed or renumbered since.
+    const { deletedCount } = await Entry.deleteMany({ userId: user._id, topicId: topic._id, title: /^Step \d{2}: / });
 
     // Insert last step first, so Step 01 is the most recently updated and lists at the top.
     for (const entry of [...BUILD_GUIDE_ENTRIES].reverse()) {
