@@ -103,25 +103,66 @@ The tests cover signup and login, topic and entry CRUD, users being unable to re
 
 ---
 
+## Data model
+
+```mermaid
+erDiagram
+    USER ||--o{ TOPIC : "owns"
+    USER ||--o{ ENTRY : "owns"
+    TOPIC ||--o{ ENTRY : "groups"
+
+    USER {
+        ObjectId _id PK
+        string name "max 60"
+        string email UK "lowercase, max 254"
+        string password "bcrypt hash, never sent"
+        string role "user | admin | showcase"
+        date createdAt
+        date updatedAt
+    }
+    TOPIC {
+        ObjectId _id PK
+        ObjectId userId FK "owner"
+        string name "unique per user, any case"
+        string description "max 300"
+        number order "position in the sidebar"
+        date createdAt
+        date updatedAt
+    }
+    ENTRY {
+        ObjectId _id PK
+        ObjectId userId FK "owner, checked on every query"
+        ObjectId topicId FK "must be the owner's topic"
+        string title "required, max 120"
+        string code "required, max 20000"
+        string language "from a fixed list"
+        string prompt "the prompt that produced the code"
+        string notes "max 5000"
+        string_array tags "up to 10, max 30 chars each"
+        number week "optional, 1-52"
+        date createdAt
+        date updatedAt
+    }
+    REVOKED_TOKEN {
+        string jti UK "id of a logged-out token"
+        date expiresAt "TTL: auto-deleted at the token's expiry"
+    }
+```
+
+**Why it's shaped this way**
+
+- **Three collections, one owner.** A user owns topics, and a topic groups entries: the same "folder → note" shape as the sidebar. Entries are their own collection, not an array inside the topic, so one entry can be read, edited, searched and moved on its own, and a topic never grows past MongoDB's 16 MB document limit.
+- **`userId` on entries too, not only on topics.** It is technically repeated (the topic already knows its owner), but it means every query can filter by owner directly: `{ _id, userId }`. One condition enforces "you only see your own data", with no lookup that could be forgotten. Moving an entry to another topic re-checks that the new topic is also yours.
+- **References, not embedding.** `topicId` and `userId` are references (`ref`), so renaming a topic changes one document, and `populate()` fetches the topic name when needed.
+- **Indexes match the screens.** `{ userId, topicId, updatedAt }` serves "this topic's entries, newest first". A weighted text index (title 10, tags 6, prompt 3, notes 2, code 1) ranks search results, so a match in a title beats one buried in code. Topic names are unique per user, ignoring case, so "Expo" and "EXPO" can't both exist.
+- **Guest mode is data, not a copy.** The showcase is a normal user with `role: "showcase"` that can't log in. Guests read only its data, so guest and real accounts never share or mirror anything.
+- **Limits live in the schema.** Required fields, max lengths, the language list and the tag caps are in the models, so bad data is refused even if a route forgets to check.
+- **Logout is a small collection of its own.** A JWT stays valid until it expires, so a logged-out token's `jti` is stored in `REVOKED_TOKEN`. A TTL index deletes each record when the token would have expired anyway, so the list never grows.
+- **Deleting a topic deletes its entries**, so nothing is left pointing at a topic that's gone.
+
+---
+
 ## Reference
-
-<details>
-<summary><b>Data model</b></summary>
-
-```
-User 1 ──── * Topic 1 ──── * Entry
-  └──────────────────────────┘ (each entry also references its owner)
-```
-
-| Model | Fields |
-|---|---|
-| **User** | `name`, `email` (unique), `password` (bcrypt hash), `role` (`user` / `admin` / `showcase`) |
-| **Topic** | `name` (unique per user), `description`, `order`, `userId` → User |
-| **Entry** | `title`, `code`, `language`, `prompt`, `notes`, `tags[]`, `week`, `topicId` → Topic, `userId` → User |
-
-Topics and entries also record `createdAt` and `updatedAt`. Deleting a topic deletes its entries.
-
-</details>
 
 <details>
 <summary><b>API routes</b></summary>
@@ -130,6 +171,7 @@ Topics and entries also record `createdAt` and `updatedAt`. Deleting a topic del
 |---|---|---|---|
 | POST | `/api/auth/signup` | none | Create an account with 3 starter topics; returns a token |
 | POST | `/api/auth/login` | none | Log in; returns a token |
+| POST | `/api/auth/logout` | user | End this session on the server, so a copied token stops working |
 | GET | `/api/topics` | user | My topics, with entry counts |
 | POST | `/api/topics` | user | Add a topic |
 | PUT | `/api/topics/:id` | user | Rename or change the description |
