@@ -1,13 +1,55 @@
 // "How to build an app like Code Vault", one entry per step, filed under NEXT.JS.
 // Used by showcaseData.js (guest vault) and scripts/addBuildGuide.js (copies it into a real account).
-// Order matters: step 1 first.
+// Order matters: the first step is Step 00.
 
 export const BUILD_GUIDE_TOPIC_DESCRIPTION =
   'Step by step: build a full-stack app like Code Vault: Next.js frontend, Express + MongoDB API, JWT login, ranked search, deployed on Vercel and Render.';
 
-export const BUILD_GUIDE_ENTRIES = [
+// Steps in order. Titles get their "Step NN: " number from their position (see the bottom of the file),
+// so a step can be added or moved without renumbering anything by hand.
+const STEPS = [
   {
-    title: 'Step 01: Plan the data model and routes',
+    title: 'Start here: what you need and how to use this guide',
+    language: 'text',
+    week: 6,
+    tags: ['start', 'setup', 'accounts', 'overview'],
+    prompt:
+      'I want to build a full-stack app like Code Vault: a Next.js site and an Express + MongoDB API with login, per-user data, ranked search and a read-only guest mode, deployed on Vercel and Render. What accounts and tools do I need, and in what order should I build it?',
+    notes:
+      'These steps explain HOW and WHY, with the key code for each part. The complete working code (every file, styles included) is in the public repo: https://github.com/colddna/W6-CAP. Use both: follow a step, build it yourself (or prompt for it), then compare with the repo when you get stuck. Commit after every step that works.',
+    code: `WHAT YOU'RE BUILDING
+A Next.js website (Vercel)  →  an Express API (Render)  →  MongoDB Atlas
+Login with bcrypt + JWT, each user sees only their own data, full CRUD,
+ranked search, a read-only guest showcase.
+
+FREE ACCOUNTS YOU NEED
+1. GitHub          github.com           (holds the code; Render + Vercel deploy from it)
+2. MongoDB Atlas   cloud.mongodb.com    (create a free M0 cluster → Database Access: add a user
+                                         → Connect → Drivers → copy the mongodb+srv:// string)
+3. Render          render.com           (runs the API; sign in with GitHub)
+4. Vercel          vercel.com           (runs the website; sign in with GitHub)
+
+TOOLS ON YOUR COMPUTER
+- Node.js 22+   (node -v)          - Git   (git --version)
+- A code editor (VS Code)          - An AI assistant for the prompts in each step
+
+THE COMPLETE CODE
+git clone https://github.com/colddna/W6-CAP.git
+W6-CAP/
+├── render.yaml          API deploy settings
+├── api/                 Express + MongoDB  (models, routes, middleware, lib, scripts, tests)
+└── web/                 Next.js            (src/app pages, src/components, src/lib)
+
+RUN THE FINISHED APP LOCALLY
+cd api && npm install && (create api/.env, Step 03) && npm run seed:showcase && npm run dev
+cd web && npm install && echo NEXT_PUBLIC_API_URL=http://localhost:4000 > .env.local && npm run dev
+→ http://localhost:3000
+
+THE ORDER
+Plan (01) → API (02-12) → Website (13-19) → Deploy (20-21)`,
+  },
+  {
+    title: 'Plan the data model and routes',
     language: 'text',
     week: 6,
     tags: ['planning', 'data model', 'routes'],
@@ -37,7 +79,7 @@ SCREENS
 /login  /signup  /  /topics/[id]  /entries/[id]  /entries/new  /entries/[id]/edit`,
   },
   {
-    title: 'Step 02: Create the API project',
+    title: 'Create the API project',
     language: 'bash',
     week: 6,
     tags: ['setup', 'express', 'npm'],
@@ -61,7 +103,7 @@ mkdir config middleware models routes lib scripts tests
 }`,
   },
   {
-    title: 'Step 03: Connect MongoDB and keep secrets in .env',
+    title: 'Connect MongoDB and keep secrets in .env',
     language: 'js',
     week: 6,
     tags: ['mongodb', 'env', 'secrets', 'gitignore'],
@@ -90,7 +132,7 @@ await mongoose.connect(process.env.MONGODB_URI, { dbName: process.env.DB_NAME })
 app.listen(process.env.PORT ?? 4000, () => console.log('API running'));`,
   },
   {
-    title: 'Step 04: User model with bcrypt hashing',
+    title: 'User model with bcrypt hashing',
     language: 'js',
     week: 6,
     tags: ['bcrypt', 'mongoose', 'auth'],
@@ -116,7 +158,7 @@ userSchema.pre('save', async function () {
 export default mongoose.model('User', userSchema);`,
   },
   {
-    title: 'Step 05: Signup and login routes (JWT + rate limit)',
+    title: 'Signup and login routes (JWT + rate limit)',
     language: 'js',
     week: 6,
     tags: ['jwt', 'auth', 'rate limit', 'express'],
@@ -124,7 +166,11 @@ export default mongoose.model('User', userSchema);`,
       'Write POST /api/auth/signup and /api/auth/login. Validate input types, return a 1-day JWT and safe user fields only, use the same error for unknown email and wrong password, and rate-limit each route to 5 tries per minute.',
     notes:
       'Check that email/password are strings, or an object like {"$ne": null} becomes a NoSQL injection. Never send the password hash back. Each route gets its own limiter so login attempts don\'t use up signup attempts.',
-    code: `const limiter = () => rateLimit({ windowMs: 60_000, limit: 5,
+    code: `// A real hash to compare against when the email doesn't exist, so a missing user
+// takes as long as a wrong password and timing doesn't reveal which emails are registered.
+const DUMMY_HASH = bcrypt.hashSync('dummy-password-never-matches', 10);
+
+const limiter = () => rateLimit({ windowMs: 60_000, limit: 5,
   message: { error: 'Too many attempts. Please wait a minute and try again.' } });
 
 const signToken = (user) =>
@@ -145,7 +191,7 @@ router.post('/login', limiter(), async (req, res) => {
 });`,
   },
   {
-    title: 'Step 06: requireAuth middleware',
+    title: 'requireAuth middleware',
     language: 'js',
     week: 6,
     tags: ['jwt', 'middleware', 'auth'],
@@ -171,7 +217,7 @@ export function requireAuth(req, res, next) {
 router.use(requireAuth);   // every route in this file now needs a login`,
   },
   {
-    title: 'Step 07: Models with references + owner-scoped CRUD',
+    title: 'Models with references + owner-scoped CRUD',
     language: 'js',
     week: 6,
     tags: ['crud', 'ownership', 'mongoose', 'relationships'],
@@ -193,11 +239,30 @@ router.get('/:id', async (req, res) => {
 });
 
 router.post('/', async (req, res) => {
-  if (!(await Topic.exists({ _id: req.body.topicId, userId: req.user.sub }))) {
+  const { fields, error } = pickEntryFields(req.body);   // Step 08: returns { fields } or { error }
+  if (error) return res.status(400).json({ error });
+  if (!(await Topic.exists({ _id: fields.topicId, userId: req.user.sub }))) {
     return res.status(400).json({ error: 'That topic does not exist' });
   }
-  const entry = await Entry.create({ ...pickEntryFields(req.body), userId: req.user.sub });
-  res.status(201).json(entry);
+  try {
+    const entry = await Entry.create({ ...fields, userId: req.user.sub });
+    res.status(201).json(entry);
+  } catch (err) {
+    sendError(res, err);   // from Step 08: schema errors (missing title, too long...) → 400
+  }
+});
+
+router.put('/:id', async (req, res) => {
+  const { fields, error } = pickEntryFields(req.body);
+  if (error) return res.status(400).json({ error });
+  const entry = await Entry.findOne({ _id: req.params.id, userId: req.user.sub });
+  if (!entry) return res.status(404).json({ error: 'Entry not found' });
+  if (fields.topicId && !(await Topic.exists({ _id: fields.topicId, userId: req.user.sub }))) {
+    return res.status(400).json({ error: 'That topic does not exist' });
+  }
+  entry.set(fields);
+  await entry.save();          // save() runs the schema validators on edits too
+  res.json(entry);
 });
 
 router.delete('/:id', async (req, res) => {
@@ -207,7 +272,7 @@ router.delete('/:id', async (req, res) => {
 });`,
   },
   {
-    title: 'Step 08: Server-side validation',
+    title: 'Server-side validation',
     language: 'js',
     week: 6,
     tags: ['validation', 'security', 'express'],
@@ -217,16 +282,35 @@ router.delete('/:id', async (req, res) => {
       'Three layers: express.json({ limit }) caps body size, the route allowlists fields and checks types, and the schema enforces lengths/enums/ranges. Use doc.set() + doc.save() for updates so schema validators run on edits too.',
     code: `app.use(express.json({ limit: '200kb' }));   // 413 if bigger
 
-const ALLOWED = ['title', 'code', 'language', 'prompt', 'notes'];
+const TEXT_FIELDS = ['title', 'code', 'language', 'prompt', 'notes'];
 function pickEntryFields(body = {}) {
   const fields = {};
-  for (const name of ALLOWED) {
+  for (const name of TEXT_FIELDS) {
     if (body[name] === undefined) continue;
     if (typeof body[name] !== 'string') return { error: name + ' must be text' };
     fields[name] = body[name];
   }
+  // Tags: an array or "a, b, c" → lowercase, no repeats
+  if (body.tags !== undefined) {
+    const raw = typeof body.tags === 'string' ? body.tags.split(',') : body.tags;
+    if (!Array.isArray(raw) || raw.some((t) => typeof t !== 'string')) {
+      return { error: 'tags must be a list of words' };
+    }
+    fields.tags = [...new Set(raw.map((t) => t.trim().toLowerCase()).filter(Boolean))];
+  }
+  // Week: blank, or a whole number (the schema checks 1-52)
+  if (body.week !== undefined && body.week !== '' && body.week !== null) {
+    if (!Number.isInteger(Number(body.week))) return { error: 'week must be a whole number' };
+    fields.week = Number(body.week);
+  }
+  if (body.topicId !== undefined) fields.topicId = body.topicId;   // ownership checked in the route
   return { fields };   // userId, _id, role... are simply never copied
 }
+
+// In the route, before saving:
+if (!fields.title?.trim()) return res.status(400).json({ error: 'Title is required' });
+if (!fields.code?.trim())  return res.status(400).json({ error: 'Code is required' });
+if (!fields.topicId)       return res.status(400).json({ error: 'Pick a topic' });
 
 function sendError(res, err) {
   if (err.name === 'ValidationError') {
@@ -239,7 +323,7 @@ function sendError(res, err) {
 }`,
   },
   {
-    title: 'Step 09: Ranked search with a text index',
+    title: 'Ranked search with a text index',
     language: 'js',
     week: 6,
     tags: ['search', 'mongodb', 'text index'],
@@ -271,7 +355,7 @@ router.get('/search', async (req, res) => {
 });`,
   },
   {
-    title: 'Step 10: Guest mode with a read-only showcase',
+    title: 'Guest mode with a read-only showcase',
     language: 'js',
     week: 6,
     tags: ['guest', 'showcase', 'read-only', 'security'],
@@ -299,7 +383,65 @@ await User.create({ email: 'showcase@code-vault.invalid', name: 'Showcase',
   role: 'showcase', password: crypto.randomBytes(32).toString('hex') });`,
   },
   {
-    title: 'Step 11: Test the API with Jest + Supertest',
+    title: 'Wire the API together (app.js, topics, starter topics)',
+    language: 'js',
+    week: 6,
+    tags: ['express', 'app.js', 'routers', 'wiring'],
+    prompt:
+      'Wire my Express API together in app.js: CORS for my site only, JSON body limit, a root and health route, mount the auth, topics, entries and public routers, a JSON 404, and an error handler that never leaks details. Also give me the topics router and create 3 starter topics at signup.',
+    notes:
+      'Order matters in app.js: proxy setting → CORS → body parser → routes → 404 → error handler (last, with 4 arguments). Keep app.js free of mongoose.connect/listen (that\'s server.js) so tests can import it. The topics router follows the same owner-scoped pattern as entries; deleting a topic deletes its entries too.',
+    code: `// api/app.js
+import express from 'express';
+import cors from 'cors';
+import authRouter from './routes/auth.js';
+import topicsRouter from './routes/topics.js';
+import entriesRouter from './routes/entries.js';
+import publicRouter from './routes/public.js';
+
+const app = express();
+if (process.env.RENDER) app.set('trust proxy', 3);                 // Step 20
+app.use(cors({ origin: (process.env.CLIENT_URL ?? 'http://localhost:3000').split(',') }));
+app.use(express.json({ limit: '200kb' }));
+
+app.get('/', (req, res) => res.json({ name: 'Code Vault API', status: 'ok' }));
+app.get('/api/health', (req, res) => res.json({ ok: true }));
+
+app.use('/api/auth', authRouter);
+app.use('/api/topics', topicsRouter);
+app.use('/api/entries', entriesRouter);
+app.use('/api/public', publicRouter);
+
+app.use((req, res) => res.status(404).json({ error: 'Not found' }));
+app.use((err, req, res, next) => {                // 4 args = error handler
+  if (err.expose && err.status < 500) return res.status(err.status).json({ error: 'Bad request' });
+  console.error(err);
+  res.status(500).json({ error: 'Internal server error' });
+});
+export default app;
+
+// routes/topics.js (same pattern as entries)
+router.use(requireAuth);
+router.get('/', async (req, res) => res.json(await Topic.find({ userId: req.user.sub }).sort({ order: 1 })));
+router.post('/', async (req, res) => {
+  if (typeof req.body.name !== 'string' || !req.body.name.trim()) {
+    return res.status(400).json({ error: 'Name is required' });
+  }
+  res.status(201).json(await Topic.create({ name: req.body.name, userId: req.user.sub }));
+});
+router.delete('/:id', async (req, res) => {
+  const topic = await Topic.findOne({ _id: req.params.id, userId: req.user.sub });
+  if (!topic) return res.status(404).json({ error: 'Topic not found' });
+  await Entry.deleteMany({ topicId: topic._id, userId: req.user.sub });   // its entries go too
+  await topic.deleteOne();
+  res.json({ message: 'Topic deleted' });
+});
+
+// routes/auth.js signup: after User.create, give every account 3 starter topics
+await Topic.insertMany(['EXPO', 'ASTRO', 'NEXT.JS'].map((name, order) => ({ name, order, userId: user._id })));`,
+  },
+  {
+    title: 'Test the API with Jest + Supertest',
     language: 'js',
     week: 6,
     tags: ['testing', 'jest', 'supertest'],
@@ -307,8 +449,35 @@ await User.create({ email: 'showcase@code-vault.invalid', name: 'Showcase',
       'Write Jest + Supertest tests against a separate test database: signup/login, CRUD, a second user unable to read or edit the first user\'s data, search ranking, guests being read-only, and the 6th login attempt getting 429.',
     notes:
       'Point tests at their own database (dbName: "code-vault-test") and refuse to clear anything else. Empty the collections and reset rate limits after each test. Test the attacks, not just the happy path.',
-    code: `import request from 'supertest';
+    code: `// package.json: Jest needs these settings for ES modules ("type": "module")
+"jest": { "testEnvironment": "node", "maxWorkers": 1, "transform": {} }
+
+// tests/testDb.js: a separate database, never the real one
+export const TEST_DB_NAME = 'code-vault-test';
+export async function connectTestDb() {
+  await mongoose.connect(process.env.MONGODB_URI, { dbName: TEST_DB_NAME });
+  if (mongoose.connection.name !== TEST_DB_NAME) throw new Error('Refusing to use the real database');
+  await Promise.all([User.syncIndexes(), Topic.syncIndexes(), Entry.syncIndexes()]); // builds the text index
+}
+export async function clearTestDb() {
+  if (mongoose.connection.name !== TEST_DB_NAME) throw new Error('Refusing to clear the real database');
+  for (const c of await mongoose.connection.db.collections()) await c.deleteMany({});
+}
+
+// tests/routes/vault.test.js
+import request from 'supertest';
 import app from '../../app.js';
+
+beforeAll(connectTestDb);
+afterEach(async () => { await clearTestDb(); await resetRateLimits(); });
+afterAll(() => mongoose.disconnect());
+
+async function signUp(email) {
+  const res = await request(app).post('/api/auth/signup').send({ email, password: 'password123', name: 'Test' });
+  return { ...res.body, auth: 'Bearer ' + res.body.token };
+}
+const topicsOf = async (auth) => (await request(app).get('/api/topics').set('Authorization', auth)).body;
+const addEntry = (auth, fields) => request(app).post('/api/entries').set('Authorization', auth).send(fields);
 
 test("you cannot read, edit or delete someone else's entry", async () => {
   const me = await signUp('me@example.com');
@@ -325,7 +494,7 @@ test("you cannot read, edit or delete someone else's entry", async () => {
 // npm test  →  Tests: 19 passed`,
   },
   {
-    title: 'Step 12: Create the Next.js app + API client',
+    title: 'Create the Next.js app + API client',
     language: 'ts',
     week: 6,
     tags: ['nextjs', 'setup', 'fetch'],
@@ -357,7 +526,7 @@ export async function apiFetch<T>(path: string, { method = "GET", body, token, s
 }`,
   },
   {
-    title: 'Step 13: Login session + guest mode in the browser',
+    title: 'Login session + guest mode in the browser',
     language: 'tsx',
     week: 6,
     tags: ['session', 'localstorage', 'auth', 'nextjs'],
@@ -384,7 +553,63 @@ useEffect(() => {
 }, [session.mode, onAuthPage, router]);`,
   },
   {
-    title: 'Step 14: Sidebar that never reloads (layout)',
+    title: 'The data layer in the browser (useLoad + useVault)',
+    language: 'tsx',
+    week: 6,
+    tags: ['hooks', 'context', 'state', 'react'],
+    prompt:
+      'Give me (1) a useLoad hook that loads data with loading / ready / error states, a retry(), and ignores late answers from an older request, and (2) a React context that holds the topic list, knows if the user can edit, and exposes read and write functions. Logged-in users read /api, guests read /api/public. Every change should make visible lists refetch.',
+    notes:
+      'useLoad is keyed: when the key changes it aborts the old fetch and loads again, so pages never show stale data. The "version" number goes up after every write; putting it in a key ("entry:123:v4") makes that list refetch after any add, edit or delete. A 401 means the token expired: log out and send the user to /login.',
+    code: `// lib/hooks.ts
+export function useLoad<T>(key: string | null, load: (signal: AbortSignal) => Promise<T>) {
+  const [attempt, setAttempt] = useState(0);
+  const fullKey = key === null ? null : key + "#" + attempt;
+  const [result, setResult] = useState<{ key: string | null; state: LoadState<T> }>(
+    { key: null, state: { status: "loading", data: null, error: "" } });
+
+  useEffect(() => {
+    if (fullKey === null) return;
+    const controller = new AbortController();
+    load(controller.signal).then(
+      (data) => setResult({ key: fullKey, state: { status: "ready", data, error: "" } }),
+      (err) => { if (!controller.signal.aborted)
+        setResult({ key: fullKey, state: { status: "error", data: null, error: err.message } }); });
+    return () => controller.abort();          // new key → cancel the old request
+  }, [fullKey]);
+
+  const state = result.key === fullKey ? result.state : { status: "loading", data: null, error: "" };
+  return { ...state, retry: () => setAttempt((n) => n + 1) };
+}
+
+// lib/vault.tsx
+export function VaultProvider({ children }: { children: ReactNode }) {
+  const { session, logout } = useSession();
+  const token = session.mode === "user" ? session.token : null;
+  const canEdit = session.mode === "user";
+  const readBase = canEdit ? "/api" : "/api/public";        // guests read the showcase
+  const [topics, setTopics] = useState<Topic[]>([]);
+  const [version, setVersion] = useState(0);
+
+  const read = <T,>(path: string, signal?: AbortSignal) => apiFetch<T>(readBase + path, { token, signal });
+  const write = async <T,>(path: string, method: "POST" | "PUT" | "DELETE", body?: unknown) => {
+    const result = await apiFetch<T>("/api" + path, { method, body, token });
+    setVersion((v) => v + 1);                               // lists on screen refetch
+    return result;
+  };
+
+  useEffect(() => { read<Topic[]>("/topics").then(setTopics).catch(() => {}); }, [readBase, token, version]);
+
+  const value = { canEdit, topics, version,
+    getEntry: (id: string, s?: AbortSignal) => read<Entry>("/entries/" + id, s),
+    search: (q: string, s?: AbortSignal) => read<SearchResult>("/entries/search?q=" + encodeURIComponent(q), s),
+    createEntry: (input: EntryInput) => write<Entry>("/entries", "POST", input),
+    deleteEntry: (id: string) => write("/entries/" + id, "DELETE") };
+  return <VaultContext.Provider value={value}>{children}</VaultContext.Provider>;
+}`,
+  },
+  {
+    title: 'Sidebar that never reloads (layout)',
     language: 'tsx',
     week: 6,
     tags: ['layout', 'app router', 'suspense', 'nextjs'],
@@ -408,7 +633,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
 }`,
   },
   {
-    title: 'Step 15: Pages with loading, error and empty states',
+    title: 'Pages with loading, error and empty states',
     language: 'tsx',
     week: 6,
     tags: ['useparams', 'states', 'ux', 'nextjs'],
@@ -437,7 +662,7 @@ export default function EntryPage() {
 }`,
   },
   {
-    title: 'Step 16: Forms for create and edit',
+    title: 'Forms for create and edit',
     language: 'tsx',
     week: 6,
     tags: ['forms', 'crud', 'validation'],
@@ -472,14 +697,14 @@ export default function EntryPage() {
   onSubmit={async (input) => router.push("/entries/" + (await createEntry(input))._id)} />`,
   },
   {
-    title: 'Step 17: Live search box wired to the API',
+    title: 'Live search box wired to the API',
     language: 'tsx',
     week: 6,
     tags: ['search', 'debounce', 'abortcontroller', 'ranked'],
     prompt:
       'Wire the sidebar search box to GET /api/entries/search. Wait until I stop typing for 300 ms, cancel any older request that is still running, and show Searching…, an error with Retry, "No results", or the results best match first with their topic. Say when they are only partial matches.',
     notes:
-      'This is what turns Step 09 (search on the server) into real search on screen. Three pieces work together: (1) useDebouncedValue waits for a pause; (2) useLoad is keyed on the search text, so a new search aborts the old fetch with AbortController and a slow old response can never overwrite newer results; (3) the API answers { mode, results }: "ranked" = whole-word text-index match sorted by score, "partial" = the contains-match fallback. Esc clears the box. Because the panel lives in the layout (Step 14), the search survives moving between pages.',
+      'This is what turns Step 09 (search on the server) into real search on screen. Three pieces work together: (1) useDebouncedValue waits for a pause; (2) useLoad is keyed on the search text, so a new search aborts the old fetch with AbortController and a slow old response can never overwrite newer results; (3) the API answers { mode, results }: "ranked" = whole-word text-index match sorted by score, "partial" = the contains-match fallback. Esc clears the box. Because the panel lives in the layout (Step 16), the search survives moving between pages.',
     code: `// 1. Wait until typing pauses
 export function useDebouncedValue<T>(value: T, delay = 300): T {
   const [debounced, setDebounced] = useState(value);
@@ -530,7 +755,7 @@ function SearchResults({ query }: { query: string }) {
 {query.trim() ? <SearchResults query={query.trim()} /> : <TopicList />}`,
   },
   {
-    title: 'Step 18: Deploy the API on Render',
+    title: 'Deploy the API on Render',
     language: 'bash',
     week: 6,
     tags: ['deploy', 'render', 'atlas', 'env'],
@@ -563,7 +788,7 @@ services:
 # Render: New + → Blueprint → pick the repo → fill the sync:false values → Apply`,
   },
   {
-    title: 'Step 19: Deploy the site on Vercel + lock CORS',
+    title: 'Deploy the site on Vercel + lock CORS',
     language: 'bash',
     week: 6,
     tags: ['deploy', 'vercel', 'cors'],
@@ -588,3 +813,8 @@ curl https://code-vault-api.onrender.com/api/health          # {"ok":true}
 curl -H "Origin: https://evil.example" -I .../api/health     # no Allow-Origin header`,
   },
 ];
+
+export const BUILD_GUIDE_ENTRIES = STEPS.map((step, i) => ({
+  ...step,
+  title: `Step ${String(i).padStart(2, '0')}: ${step.title}`,
+}));
