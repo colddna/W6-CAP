@@ -4,7 +4,7 @@
 
 When you build with an AI assistant, the code is only half of what's worth keeping. The other half is the prompt that got you there. Code Vault saves both side by side, sorted into topics, so a month later you can find the snippet *and* remember how to ask for it again.
 
-**[Try it live →](https://w6-cap.vercel.app)** No account needed: click **Continue as guest** to browse a sample vault, including a 23-step guide (under **NEXT.JS**) to building an app like this one.
+**[Try it live →](https://w6-cap.vercel.app)** No account needed: click **Continue as guest** to browse a sample vault, including a 24-step guide (under **NEXT.JS**) to building an app like this one.
 
 ---
 
@@ -25,6 +25,8 @@ When you build with an AI assistant, the code is only half of what's worth keepi
 **Copy in one click.** The code and the prompt each have a **Copy** button, so you can reuse a prompt as easily as the code.
 
 **Share safely with guest mode.** Visitors can explore a read-only showcase vault without signing up. They can browse, search and copy, but they can't change anything, and they never see real users' entries.
+
+**Put a face to it.** Upload a profile picture in **Settings**. It's cropped to a square and shrunk in your browser before it's sent, and it shows next to your name in the sidebar.
 
 **Your weather, next to your name.** Pick your city in **Settings** and the current weather (°F and °C, feels-like, humidity, wind) appears there and as a one-line forecast at the bottom of the sidebar. A typo gets "City not found" instead of a wrong place.
 
@@ -52,6 +54,7 @@ When you build with an AI assistant, the code is only half of what's worth keepi
 - **Accounts:** passwords are stored as bcrypt hashes, and logins return a JWT that expires after a day. Login and signup are rate-limited to slow down password guessing.
 - **Privacy:** every query is filtered by the logged-in user, so nobody can read, edit or delete anyone else's entries. Another user's entry looks exactly like one that doesn't exist.
 - **Search:** a weighted MongoDB text index covers five fields, and results are sorted by relevance score. If no whole word matches, a "contains" search takes over. The search box waits until you pause typing (300 ms) and cancels requests that are out of date, so an old search can never overwrite a newer one.
+- **Uploads:** profile pictures are accepted as PNG, JPEG or WebP only, judged by the file's actual first bytes rather than its name or claimed type, so an SVG or a script renamed `.png` is refused. The server caps them at 512 KB, stores them in MongoDB, and serves them only to their owner with headers that stop a browser treating them as anything but an image.
 - **Weather (third-party API):** only the server talks to OpenWeatherMap, and the API key lives only in the server's environment: it never reaches the browser, a response or a log. Cities are checked and matched on the server, weather is cached for 10 minutes, each account is rate-limited, and if the service is down the site says so without leaking details.
 - **Guest mode:** guests read from a dedicated showcase account through separate read-only routes. Nobody can log in as the showcase account, and the guest routes refuse to serve any account that isn't one.
 
@@ -86,7 +89,7 @@ Then:
 
 ```bash
 npm run seed:showcase   # creates the guest showcase vault and fills in SHOWCASE_USER_ID
-npm run add:guide -- you@example.com   # optional: copy the 23-step build guide into your account
+npm run add:guide -- you@example.com   # optional: copy the 24-step build guide into your account
 npm run dev             # API on http://localhost:4000
 ```
 
@@ -130,6 +133,7 @@ erDiagram
         string password "bcrypt hash, never sent"
         string role "user | admin | showcase"
         object location "weather city: name, region, country, lat, lon"
+        object avatar "picture bytes + type, max 512 KB, never sent with other user data"
         date createdAt
         date updatedAt
     }
@@ -195,6 +199,9 @@ erDiagram
 | POST | `/api/entries` | user | Create an entry |
 | PUT | `/api/entries/:id` | user | Update an entry |
 | DELETE | `/api/entries/:id` | user | Delete an entry |
+| GET | `/api/profile/avatar` | user | My profile picture (404 if none) |
+| PUT | `/api/profile/avatar` | user | Upload a picture: raw PNG / JPEG / WebP bytes, max 512 KB |
+| DELETE | `/api/profile/avatar` | user | Remove my picture |
 | GET | `/api/weather` | user | Current weather for my saved city (from OpenWeatherMap, via the server) |
 | GET | `/api/weather/location` | user | My saved city, or none |
 | PUT | `/api/weather/location` | user | Look up a city and save the match |

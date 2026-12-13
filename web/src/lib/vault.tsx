@@ -39,6 +39,14 @@ type VaultContextValue = {
   getWeatherLocation: (signal?: AbortSignal) => Promise<{ location: WeatherLocation | null }>;
   setWeatherCity: (city: string) => Promise<{ location: WeatherLocation | null }>;
   clearWeatherCity: () => Promise<void>;
+
+  // Profile picture (logged-in users only). The image is fetched with the login token, so it's
+  // turned into a Blob here rather than linked directly from an <img>.
+  /** Goes up when the picture changes, so every avatar on screen refetches. */
+  avatarVersion: number;
+  getAvatar: (signal?: AbortSignal) => Promise<Blob>;
+  uploadAvatar: (image: Blob) => Promise<void>;
+  removeAvatar: () => Promise<void>;
 };
 
 const VaultContext = createContext<VaultContextValue | null>(null);
@@ -56,6 +64,7 @@ export function VaultProvider({ children }: { children: ReactNode }) {
   const [version, setVersion] = useState(0);
   const [reloadCount, setReloadCount] = useState(0);
   const [weatherVersion, setWeatherVersion] = useState(0);
+  const [avatarVersion, setAvatarVersion] = useState(0);
 
   // A 401 means the token is no longer good: log out and explain on the login page.
   const handleError = useCallback(
@@ -91,6 +100,19 @@ export function VaultProvider({ children }: { children: ReactNode }) {
       const result = await apiFetch<T>(`/api/weather${path}`, { method, body, token, signal }).catch(handleError);
       if (method !== "GET") setWeatherVersion((v) => v + 1);
       return result;
+    },
+    [token, handleError]
+  );
+
+  const getAvatar = useCallback(
+    (signal?: AbortSignal) => apiFetch<Blob>("/api/profile/avatar", { token, signal, asBlob: true }).catch(handleError),
+    [token, handleError]
+  );
+  const changeAvatar = useCallback(
+    async (image: Blob | null) => {
+      if (image) await apiFetch("/api/profile/avatar", { method: "PUT", file: image, token }).catch(handleError);
+      else await apiFetch("/api/profile/avatar", { method: "DELETE", token }).catch(handleError);
+      setAvatarVersion((v) => v + 1);
     },
     [token, handleError]
   );
@@ -146,8 +168,12 @@ export function VaultProvider({ children }: { children: ReactNode }) {
       clearWeatherCity: async () => {
         await weatherCall("/location", { method: "DELETE" });
       },
+      avatarVersion,
+      getAvatar,
+      uploadAvatar: (image) => changeAvatar(image),
+      removeAvatar: () => changeAvatar(null),
     }),
-    [canEdit, topics, topicsStatus, topicsError, reloadTopics, version, read, write, weatherVersion, weatherCall]
+    [canEdit, topics, topicsStatus, topicsError, reloadTopics, version, read, write, weatherVersion, weatherCall, avatarVersion, getAvatar, changeAvatar]
   );
 
   return <VaultContext.Provider value={value}>{children}</VaultContext.Provider>;

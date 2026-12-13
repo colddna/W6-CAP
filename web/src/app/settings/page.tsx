@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useSession } from "@/lib/session";
 import { THEMES, useTheme } from "@/lib/theme";
 import { WeatherSettings } from "@/components/Weather";
+import { AvatarSettings } from "@/components/Avatar";
 import styles from "./settings.module.css";
 
 /** Settings: opened by clicking your name at the bottom of the sidebar. Guests can use it too. */
@@ -37,6 +38,15 @@ export default function SettingsPage() {
           </p>
         )}
       </section>
+
+      {user && (
+        <section className={styles.card} aria-labelledby="avatar-heading">
+          <h2 id="avatar-heading" className={styles.cardTitle}>
+            Profile picture
+          </h2>
+          <AvatarSettings name={user.name} />
+        </section>
+      )}
 
       <section className={styles.card} aria-labelledby="weather-heading">
         <h2 id="weather-heading" className={styles.cardTitle}>

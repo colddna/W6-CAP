@@ -8,6 +8,7 @@ import { useVault } from "@/lib/vault";
 import { useDebouncedValue, useLoad } from "@/lib/hooks";
 import type { Topic } from "@/lib/types";
 import { WeatherBadge } from "./Weather";
+import { Avatar } from "./Avatar";
 import styles from "./KnowledgePanel.module.css";
 
 type Props = {
@@ -101,7 +102,7 @@ export function KnowledgePanel({ open, onNavigate }: Props) {
         {session.mode === "user" ? (
           <>
             <Link href="/settings" className={styles.who} title="Settings">
-              <span aria-hidden="true">⚙</span> {session.user.name}
+              <Avatar name={session.user.name} size={24} /> {session.user.name}
             </Link>
             <button className={styles.footerButton} onClick={logout}>
               Log out

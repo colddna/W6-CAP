@@ -15,14 +15,22 @@ type Options = {
   body?: unknown;
   token?: string | null;
   signal?: AbortSignal;
+  /** Send this file's raw bytes as the body (with its own Content-Type) instead of JSON. */
+  file?: Blob;
+  /** Read the answer as a file (Blob) instead of JSON. */
+  asBlob?: boolean;
 };
 
 // Give up after 10 seconds instead of spinning forever.
 const TIMEOUT_MS = 10_000;
 
-export async function apiFetch<T>(path: string, { method = "GET", body, token, signal }: Options = {}): Promise<T> {
+export async function apiFetch<T>(
+  path: string,
+  { method = "GET", body, token, signal, file, asBlob }: Options = {}
+): Promise<T> {
   const headers: Record<string, string> = {};
-  if (body !== undefined) headers["Content-Type"] = "application/json";
+  if (file) headers["Content-Type"] = file.type;
+  else if (body !== undefined) headers["Content-Type"] = "application/json";
   if (token) headers.Authorization = `Bearer ${token}`;
 
   const timeout = AbortSignal.timeout(TIMEOUT_MS);
@@ -33,7 +41,7 @@ export async function apiFetch<T>(path: string, { method = "GET", body, token, s
     res = await fetch(`${API_URL}${path}`, {
       method,
       headers,
-      body: body === undefined ? undefined : JSON.stringify(body),
+      body: file ?? (body === undefined ? undefined : JSON.stringify(body)),
       signal: combined,
     });
   } catch (err) {
@@ -41,6 +49,8 @@ export async function apiFetch<T>(path: string, { method = "GET", body, token, s
     if (signal?.aborted) throw err;
     throw new ApiError("Can't reach the server. Check your connection and try again.", 0);
   }
+
+  if (asBlob && res.ok) return (await res.blob()) as T;
 
   const data = await res.json().catch(() => ({}));
   if (!res.ok) {

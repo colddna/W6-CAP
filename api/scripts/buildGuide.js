@@ -46,7 +46,7 @@ cd web && npm install && echo NEXT_PUBLIC_API_URL=http://localhost:4000 > .env.l
 → http://localhost:3000
 
 THE ORDER
-Plan (01) → API (02-13) → Website (14-20) → Deploy (21-22)`,
+Plan (01) → API (02-14) → Website (15-21) → Deploy (22-23)`,
   },
   {
     title: 'Plan the data model and routes',
@@ -451,7 +451,7 @@ import publicRouter from './routes/public.js';
 
 const app = express();
 app.disable('x-powered-by');          // don't send "X-Powered-By: Express" on every response
-if (process.env.RENDER) app.set('trust proxy', 3);                 // Step 21
+if (process.env.RENDER) app.set('trust proxy', 3);                 // Step 22
 app.use(cors({ origin: (process.env.CLIENT_URL ?? 'http://localhost:3000').split(',') }));
 app.use(express.json({ limit: '200kb' }));
 
@@ -576,6 +576,63 @@ router.get('/', async (req, res) => {
 import { jest } from '@jest/globals';
 jest.spyOn(globalThis, 'fetch').mockImplementation(async (url) =>
   new Response(JSON.stringify(fakeAnswerFor(new URL(url))), { status: 200 }));`,
+  },
+  {
+    title: 'Safe file uploads (profile picture)',
+    language: 'js',
+    week: 6,
+    tags: ['upload', 'file type', 'magic bytes', 'images', 'security'],
+    prompt:
+      'Let a logged-in user upload a profile picture to my Express API. Only allow PNG, JPEG and WebP, checked by the file\'s real bytes, not its name. Cap the size, refuse SVG, store it in MongoDB (my host wipes its disk on deploy), and serve it back only to its owner so a browser can never run it as a page.',
+    notes:
+      'Never trust the file name or the Content-Type header: both come from the client. Check the first bytes ("magic bytes"). Refuse SVG: it is XML that can carry scripts. Read raw bytes with express.raw() on this one route, with its own size limit. Serve with the type the bytes proved, X-Content-Type-Options: nosniff and a strict Content-Security-Policy. Shrinking the picture in the browser first keeps uploads tiny and removes hidden metadata such as GPS location. select: false keeps the bytes out of every other user query.',
+    code: `// lib/imageType.js: what the file REALLY is, from its first bytes
+export function detectImageType(b) {
+  if (b.subarray(0, 8).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]))) return 'image/png';
+  if (b[0] === 0xff && b[1] === 0xd8 && b[2] === 0xff) return 'image/jpeg';
+  if (b.toString('ascii', 0, 4) === 'RIFF' && b.toString('ascii', 8, 12) === 'WEBP') return 'image/webp';
+  return null;                                   // SVG, GIF, HTML, scripts... all refused
+}
+
+// models/User.js
+avatar: {
+  type: new mongoose.Schema({ data: Buffer, contentType: String, updatedAt: Date }, { _id: false }),
+  select: false,                                 // never loaded unless asked for
+},
+
+// routes/profile.js (app.use('/api/profile', profileRouter))
+router.use(requireAuth);
+const readImage = express.raw({ type: ['image/png', 'image/jpeg', 'image/webp'], limit: 512 * 1024 }); // 413 if bigger
+
+router.put('/avatar', readImage, async (req, res) => {
+  if (!Buffer.isBuffer(req.body)) return res.status(415).json({ error: 'Picture must be a PNG, JPEG or WebP image' });
+  const actual = detectImageType(req.body);
+  const claimed = req.headers['content-type']?.split(';')[0].trim();
+  if (!actual || actual !== claimed) return res.status(415).json({ error: 'Picture must be a PNG, JPEG or WebP image' });
+  await User.updateOne({ _id: req.user.sub }, { avatar: { data: req.body, contentType: actual, updatedAt: new Date() } });
+  res.json({ message: 'Picture saved' });
+});
+
+router.get('/avatar', async (req, res) => {
+  const user = await User.findById(req.user.sub).select('+avatar');   // only your own
+  if (!user?.avatar) return res.status(404).json({ error: 'No profile picture' });
+  res.set({
+    'Content-Type': user.avatar.contentType,
+    'X-Content-Type-Options': 'nosniff',                              // don't guess the type
+    'Content-Security-Policy': "default-src 'none'; sandbox",          // never run anything in it
+  });
+  res.send(user.avatar.data);
+});
+
+// Website: crop to a square, shrink to 256x256, send the raw bytes
+const bitmap = await createImageBitmap(file);
+const side = Math.min(bitmap.width, bitmap.height);
+ctx.drawImage(bitmap, (bitmap.width - side) / 2, (bitmap.height - side) / 2, side, side, 0, 0, 256, 256);
+const blob = await new Promise((r) => canvas.toBlob(r, 'image/webp', 0.85));
+await fetch(API_URL + '/api/profile/avatar', { method: 'PUT', body: blob,
+  headers: { 'Content-Type': blob.type, Authorization: 'Bearer ' + token } });
+// The picture needs the login token, so fetch it as a Blob and show it as a data: URL
+// (a plain <img src="/api/profile/avatar"> can't send the token).`,
   },
   {
     title: 'Test the API with Jest + Supertest',
@@ -857,7 +914,7 @@ export default function EntryPage() {
     prompt:
       'Wire the sidebar search box to GET /api/entries/search. Wait until I stop typing for 300 ms, cancel any older request that is still running, and show Searching…, an error with Retry, "No results", or the results best match first with their topic. Say when they are only partial matches.',
     notes:
-      'This is what turns Step 09 (search on the server) into real search on screen. Three pieces work together: (1) useDebouncedValue waits for a pause; (2) useLoad is keyed on the search text, so a new search aborts the old fetch with AbortController and a slow old response can never overwrite newer results; (3) the API answers { mode, results }: "ranked" = whole-word text-index match sorted by score, "partial" = the contains-match fallback. Esc clears the box. Because the panel lives in the layout (Step 17), the search survives moving between pages.',
+      'This is what turns Step 09 (search on the server) into real search on screen. Three pieces work together: (1) useDebouncedValue waits for a pause; (2) useLoad is keyed on the search text, so a new search aborts the old fetch with AbortController and a slow old response can never overwrite newer results; (3) the API answers { mode, results }: "ranked" = whole-word text-index match sorted by score, "partial" = the contains-match fallback. Esc clears the box. Because the panel lives in the layout (Step 18), the search survives moving between pages.',
     code: `// 1. Wait until typing pauses
 export function useDebouncedValue<T>(value: T, delay = 300): T {
   const [debounced, setDebounced] = useState(value);

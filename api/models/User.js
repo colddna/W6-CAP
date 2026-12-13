@@ -42,6 +42,21 @@ const userSchema = new mongoose.Schema(
       ),
       default: undefined,
     },
+    // Profile picture, chosen in Settings. Stored here (not on disk: Render's disk is wiped on
+    // every deploy). select: false keeps the image bytes out of every normal user query;
+    // only the avatar route asks for them.
+    avatar: {
+      type: new mongoose.Schema(
+        {
+          data: { type: Buffer, required: true },
+          contentType: { type: String, required: true, enum: ['image/png', 'image/jpeg', 'image/webp'] },
+          updatedAt: { type: Date, required: true },
+        },
+        { _id: false }
+      ),
+      default: undefined,
+      select: false,
+    },
     role: {
       type: String,
       enum: {
