@@ -251,12 +251,21 @@
   font-size: 14px;
 }
 
+/* Your name: a link to Settings. */
 .who {
   flex: 1;
+  min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
   color: var(--panel-muted);
+  text-decoration: none;
+  border-radius: 6px;
+}
+
+.who:hover {
+  color: var(--panel-text);
+  text-decoration: underline;
 }
 
 .footerButton {

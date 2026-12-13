@@ -26,6 +26,8 @@ When you build with an AI assistant, the code is only half of what's worth keepi
 
 **Share safely with guest mode.** Visitors can explore a read-only showcase vault without signing up. They can browse, search and copy, but they can't change anything, and they never see real users' entries.
 
+**Light or dark, your choice.** Click your name at the bottom of the sidebar to open **Settings** and pick Light, Dark, or Match my system. The choice is remembered on that device (guests too), and the page never flashes the wrong colors while loading.
+
 **Use it anywhere.** On a phone the sidebar tucks away behind a **☰ Topics & search** button.
 
 ## How it works

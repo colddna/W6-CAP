@@ -93,16 +93,18 @@ export function KnowledgePanel({ open, onNavigate }: Props) {
       <div className={styles.footer}>
         {session.mode === "user" ? (
           <>
-            <span className={styles.who} title={session.user.email}>
-              {session.user.name}
-            </span>
+            <Link href="/settings" className={styles.who} title="Settings">
+              <span aria-hidden="true">⚙</span> {session.user.name}
+            </Link>
             <button className={styles.footerButton} onClick={logout}>
               Log out
             </button>
           </>
         ) : (
           <>
-            <span className={styles.who}>Guest</span>
+            <Link href="/settings" className={styles.who} title="Settings">
+              <span aria-hidden="true">⚙</span> Guest
+            </Link>
             <Link href="/login" className={styles.footerButton}>
               Log in
             </Link>
