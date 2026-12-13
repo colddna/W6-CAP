@@ -7,6 +7,7 @@ import { useSession } from "@/lib/session";
 import { useVault } from "@/lib/vault";
 import { useDebouncedValue, useLoad } from "@/lib/hooks";
 import type { Topic } from "@/lib/types";
+import { WeatherBadge } from "./Weather";
 import styles from "./KnowledgePanel.module.css";
 
 type Props = {
@@ -90,6 +91,12 @@ export function KnowledgePanel({ open, onNavigate }: Props) {
         )}
       </div>
 
+      {/* Weather for the city chosen in Settings (logged-in users; empty until a city is set). */}
+      {session.mode === "user" && (
+        <div className={styles.footerWeather}>
+          <WeatherBadge />
+        </div>
+      )}
       <div className={styles.footer}>
         {session.mode === "user" ? (
           <>

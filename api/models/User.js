@@ -26,6 +26,22 @@ const userSchema = new mongoose.Schema(
       trim: true,
       maxlength: [60, 'Name must be 60 characters or fewer'],
     },
+    // The city chosen in Settings for the weather, as OpenWeatherMap's geocoding matched it.
+    // Saving the matched place (not the raw text) means a typo can't be stored, and the
+    // weather is looked up by exact coordinates.
+    location: {
+      type: new mongoose.Schema(
+        {
+          name: { type: String, required: true, maxlength: 100 },
+          region: { type: String, maxlength: 100 },
+          country: { type: String, maxlength: 2 },
+          lat: { type: Number, required: true, min: -90, max: 90 },
+          lon: { type: Number, required: true, min: -180, max: 180 },
+        },
+        { _id: false }
+      ),
+      default: undefined,
+    },
     role: {
       type: String,
       enum: {

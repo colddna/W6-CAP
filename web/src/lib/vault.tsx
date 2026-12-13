@@ -4,7 +4,7 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useState, t
 import { useRouter } from "next/navigation";
 import { apiFetch, ApiError } from "./api";
 import { setNotice, useSession } from "./session";
-import type { Entry, EntryCard, EntryInput, SearchResult, Topic } from "./types";
+import type { Entry, EntryCard, EntryInput, SearchResult, Topic, Weather, WeatherLocation } from "./types";
 
 type Status = "loading" | "ready" | "error";
 
@@ -30,6 +30,15 @@ type VaultContextValue = {
   createEntry: (input: EntryInput) => Promise<Entry>;
   updateEntry: (id: string, input: EntryInput) => Promise<Entry>;
   deleteEntry: (id: string) => Promise<void>;
+
+  // Weather for the city chosen in Settings (logged-in users only). The server calls the
+  // weather service; this site never sees its key.
+  /** Goes up when the city changes, so the weather on screen refetches (other edits don't). */
+  weatherVersion: number;
+  getWeather: (signal?: AbortSignal) => Promise<Weather>;
+  getWeatherLocation: (signal?: AbortSignal) => Promise<{ location: WeatherLocation | null }>;
+  setWeatherCity: (city: string) => Promise<{ location: WeatherLocation | null }>;
+  clearWeatherCity: () => Promise<void>;
 };
 
 const VaultContext = createContext<VaultContextValue | null>(null);
@@ -46,6 +55,7 @@ export function VaultProvider({ children }: { children: ReactNode }) {
   const [topicsError, setTopicsError] = useState("");
   const [version, setVersion] = useState(0);
   const [reloadCount, setReloadCount] = useState(0);
+  const [weatherVersion, setWeatherVersion] = useState(0);
 
   // A 401 means the token is no longer good: log out and explain on the login page.
   const handleError = useCallback(
@@ -70,6 +80,16 @@ export function VaultProvider({ children }: { children: ReactNode }) {
     async <T,>(path: string, method: "POST" | "PUT" | "DELETE", body?: unknown) => {
       const result = await apiFetch<T>(`/api${path}`, { method, body, token }).catch(handleError);
       setVersion((v) => v + 1);
+      return result;
+    },
+    [token, handleError]
+  );
+
+  // Weather routes are private (/api, never /api/public) and only exist for logged-in users.
+  const weatherCall = useCallback(
+    async <T,>(path: string, { method = "GET", body, signal }: { method?: "GET" | "PUT" | "DELETE"; body?: unknown; signal?: AbortSignal } = {}) => {
+      const result = await apiFetch<T>(`/api/weather${path}`, { method, body, token, signal }).catch(handleError);
+      if (method !== "GET") setWeatherVersion((v) => v + 1);
       return result;
     },
     [token, handleError]
@@ -119,8 +139,15 @@ export function VaultProvider({ children }: { children: ReactNode }) {
       deleteEntry: async (id) => {
         await write(`/entries/${id}`, "DELETE");
       },
+      weatherVersion,
+      getWeather: (signal) => weatherCall<Weather>("", { signal }),
+      getWeatherLocation: (signal) => weatherCall<{ location: WeatherLocation | null }>("/location", { signal }),
+      setWeatherCity: (city) => weatherCall<{ location: WeatherLocation | null }>("/location", { method: "PUT", body: { city } }),
+      clearWeatherCity: async () => {
+        await weatherCall("/location", { method: "DELETE" });
+      },
     }),
-    [canEdit, topics, topicsStatus, topicsError, reloadTopics, version, read, write]
+    [canEdit, topics, topicsStatus, topicsError, reloadTopics, version, read, write, weatherVersion, weatherCall]
   );
 
   return <VaultContext.Provider value={value}>{children}</VaultContext.Provider>;

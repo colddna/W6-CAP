@@ -1,0 +1,102 @@
+/* Sidebar: one line above your name. */
+.badge {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 16px 0;
+  color: var(--panel-muted);
+  font-size: 13px;
+  text-decoration: none;
+}
+
+.badge:hover {
+  color: var(--panel-text);
+}
+
+.badgeTemp {
+  color: var(--panel-text);
+  font-weight: 600;
+}
+
+.badgePlace {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* Settings card. */
+.muted {
+  margin: 0 0 12px;
+  color: var(--muted);
+}
+
+.error {
+  margin: 8px 0 0;
+  color: var(--danger);
+}
+
+.now {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  margin-bottom: 16px;
+}
+
+.bigIcon {
+  font-size: 48px;
+  line-height: 1;
+}
+
+.place {
+  margin: 0;
+  font-weight: 600;
+}
+
+.temp {
+  margin: 2px 0 4px;
+  font-size: 28px;
+  font-weight: 700;
+}
+
+.tempC {
+  color: var(--muted);
+  font-size: 18px;
+  font-weight: 600;
+}
+
+.capitalize::first-letter {
+  text-transform: uppercase;
+}
+
+.form label {
+  display: block;
+  margin-bottom: 6px;
+  font-weight: 600;
+}
+
+.row {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.row input {
+  flex: 1;
+  min-width: 200px;
+  padding: 8px 10px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--bg);
+}
+
+.hint {
+  margin: 6px 0 0;
+  color: var(--muted);
+  font-size: 13px;
+}
+
+.credit {
+  margin: 14px 0 0;
+  color: var(--muted);
+  font-size: 12px;
+}

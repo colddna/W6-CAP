@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useSession } from "@/lib/session";
 import { THEMES, useTheme } from "@/lib/theme";
+import { WeatherSettings } from "@/components/Weather";
 import styles from "./settings.module.css";
 
 /** Settings: opened by clicking your name at the bottom of the sidebar. Guests can use it too. */
@@ -35,6 +36,13 @@ export default function SettingsPage() {
             <Link href="/signup">Sign up</Link> to build your own vault, or <Link href="/login">log in</Link>.
           </p>
         )}
+      </section>
+
+      <section className={styles.card} aria-labelledby="weather-heading">
+        <h2 id="weather-heading" className={styles.cardTitle}>
+          Weather
+        </h2>
+        <WeatherSettings />
       </section>
 
       <section className={styles.card} aria-labelledby="theme-heading">

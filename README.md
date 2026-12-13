@@ -4,7 +4,7 @@
 
 When you build with an AI assistant, the code is only half of what's worth keeping. The other half is the prompt that got you there. Code Vault saves both side by side, sorted into topics, so a month later you can find the snippet *and* remember how to ask for it again.
 
-**[Try it live →](https://w6-cap.vercel.app)** No account needed: click **Continue as guest** to browse a sample vault, including a 22-step guide (under **NEXT.JS**) to building an app like this one.
+**[Try it live →](https://w6-cap.vercel.app)** No account needed: click **Continue as guest** to browse a sample vault, including a 23-step guide (under **NEXT.JS**) to building an app like this one.
 
 ---
 
@@ -26,6 +26,8 @@ When you build with an AI assistant, the code is only half of what's worth keepi
 
 **Share safely with guest mode.** Visitors can explore a read-only showcase vault without signing up. They can browse, search and copy, but they can't change anything, and they never see real users' entries.
 
+**Your weather, next to your name.** Pick your city in **Settings** and the current weather (°F and °C, feels-like, humidity, wind) appears there and as a one-line forecast at the bottom of the sidebar. A typo gets "City not found" instead of a wrong place.
+
 **Light or dark, your choice.** Click your name at the bottom of the sidebar to open **Settings** and pick Light, Dark, or Match my system. The choice is remembered on that device (guests too), and the page never flashes the wrong colors while loading.
 
 **Use it anywhere.** On a phone the sidebar tucks away behind a **☰ Topics & search** button.
@@ -38,15 +40,22 @@ When you build with an AI assistant, the code is only half of what's worth keepi
 │ Next.js website  │ ──────▶ │ Express server         │ ─▶│ MongoDB      │
 │ (Vercel)         │ ◀────── │ (Render)               │ ◀─│ Atlas        │
 │                  │  + JWT  │ login · CRUD · search  │   │              │
-└──────────────────┘         └────────────────────────┘   └──────────────┘
+└──────────────────┘         │ weather                │   └──────────────┘
+                             └───────────┬────────────┘
+                                         │ API key (server only)
+                                         ▼
+                             ┌────────────────────────┐
+                             │ OpenWeatherMap         │
+                             └────────────────────────┘
 ```
 
 - **Accounts:** passwords are stored as bcrypt hashes, and logins return a JWT that expires after a day. Login and signup are rate-limited to slow down password guessing.
 - **Privacy:** every query is filtered by the logged-in user, so nobody can read, edit or delete anyone else's entries. Another user's entry looks exactly like one that doesn't exist.
 - **Search:** a weighted MongoDB text index covers five fields, and results are sorted by relevance score. If no whole word matches, a "contains" search takes over. The search box waits until you pause typing (300 ms) and cancels requests that are out of date, so an old search can never overwrite a newer one.
+- **Weather (third-party API):** only the server talks to OpenWeatherMap, and the API key lives only in the server's environment: it never reaches the browser, a response or a log. Cities are checked and matched on the server, weather is cached for 10 minutes, each account is rate-limited, and if the service is down the site says so without leaking details.
 - **Guest mode:** guests read from a dedicated showcase account through separate read-only routes. Nobody can log in as the showcase account, and the guest routes refuse to serve any account that isn't one.
 
-**Built with:** Next.js 16 · React 19 · TypeScript · Express 5 · MongoDB / Mongoose 9 · JWT + bcrypt · Jest + Supertest
+**Built with:** Next.js 16 · React 19 · TypeScript · Express 5 · MongoDB / Mongoose 9 · JWT + bcrypt · OpenWeatherMap API · Jest + Supertest
 
 ---
 
@@ -70,13 +79,14 @@ DB_NAME=code-vault
 PORT=4000
 CLIENT_URL=http://localhost:3000
 SHOWCASE_USER_ID=
+OPENWEATHER_API_KEY=<free key from openweathermap.org; optional, only the weather needs it>
 ```
 
 Then:
 
 ```bash
 npm run seed:showcase   # creates the guest showcase vault and fills in SHOWCASE_USER_ID
-npm run add:guide -- you@example.com   # optional: copy the 22-step build guide into your account
+npm run add:guide -- you@example.com   # optional: copy the 23-step build guide into your account
 npm run dev             # API on http://localhost:4000
 ```
 
@@ -100,7 +110,7 @@ The tests cover signup and login, topic and entry CRUD, users being unable to re
 
 ### Deploying
 
-- **API:** `render.yaml` sets up the API on Render. Choose **New → Blueprint**, then fill in `MONGODB_URI`, `SHOWCASE_USER_ID` and `CLIENT_URL`.
+- **API:** `render.yaml` sets up the API on Render. Choose **New → Blueprint**, then fill in `MONGODB_URI`, `SHOWCASE_USER_ID`, `CLIENT_URL` and `OPENWEATHER_API_KEY`.
 - **Website:** deploy `web/` on Vercel, with `NEXT_PUBLIC_API_URL` set to the API's address.
 
 ---
@@ -119,6 +129,7 @@ erDiagram
         string email UK "lowercase, max 254"
         string password "bcrypt hash, never sent"
         string role "user | admin | showcase"
+        object location "weather city: name, region, country, lat, lon"
         date createdAt
         date updatedAt
     }
@@ -184,6 +195,10 @@ erDiagram
 | POST | `/api/entries` | user | Create an entry |
 | PUT | `/api/entries/:id` | user | Update an entry |
 | DELETE | `/api/entries/:id` | user | Delete an entry |
+| GET | `/api/weather` | user | Current weather for my saved city (from OpenWeatherMap, via the server) |
+| GET | `/api/weather/location` | user | My saved city, or none |
+| PUT | `/api/weather/location` | user | Look up a city and save the match |
+| DELETE | `/api/weather/location` | user | Stop showing weather |
 | GET | `/api/public/topics` | none | Showcase topics (read-only) |
 | GET | `/api/public/entries?topic=<id>` | none | Showcase entries in a topic |
 | GET | `/api/public/entries/search?q=<text>` | none | Search the showcase |

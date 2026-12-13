@@ -46,7 +46,7 @@ cd web && npm install && echo NEXT_PUBLIC_API_URL=http://localhost:4000 > .env.l
 → http://localhost:3000
 
 THE ORDER
-Plan (01) → API (02-12) → Website (13-19) → Deploy (20-21)`,
+Plan (01) → API (02-13) → Website (14-20) → Deploy (21-22)`,
   },
   {
     title: 'Plan the data model and routes',
@@ -451,7 +451,7 @@ import publicRouter from './routes/public.js';
 
 const app = express();
 app.disable('x-powered-by');          // don't send "X-Powered-By: Express" on every response
-if (process.env.RENDER) app.set('trust proxy', 3);                 // Step 20
+if (process.env.RENDER) app.set('trust proxy', 3);                 // Step 21
 app.use(cors({ origin: (process.env.CLIENT_URL ?? 'http://localhost:3000').split(',') }));
 app.use(express.json({ limit: '200kb' }));
 
@@ -490,6 +490,92 @@ router.delete('/:id', async (req, res) => {
 
 // routes/auth.js signup: after User.create, give every account 3 starter topics
 await Topic.insertMany(['EXPO', 'ASTRO', 'NEXT.JS'].map((name, order) => ({ name, order, userId: user._id })));`,
+  },
+  {
+    title: 'Call a third-party API from the server (weather)',
+    language: 'js',
+    week: 6,
+    tags: ['third-party api', 'api key', 'weather', 'fetch', 'cache'],
+    prompt:
+      'Add weather to my Express API with OpenWeatherMap. The key must stay on the server: the browser only calls my API. Let a logged-in user save a city (look it up first so typos are refused), then return the current weather for it. Add a timeout, a 10-minute cache, a per-user rate limit, and errors that never leak details or the key.',
+    notes:
+      'The rule: a third-party key is used ONLY on the server (api/.env locally, the Render dashboard in production, never in a NEXT_PUBLIC_ variable). The site calls your own /api/weather, and your server calls the outside service. Never log the request URL: the key is in it. Pick the fields you return instead of passing the outside response through. Validate input before calling out, so junk never costs you a request. In tests, replace fetch with a fake so they never call the real service or need the real key.',
+    code: `// lib/weather.js: the only file that talks to OpenWeatherMap
+export class WeatherUnavailableError extends Error {
+  constructor() { super('Weather is unavailable right now. Please try again later.'); }
+}
+
+async function callOpenWeather(path, params) {
+  const key = process.env.OPENWEATHER_API_KEY;              // server-only
+  if (!key) throw new WeatherUnavailableError();
+  const url = 'https://api.openweathermap.org' + path + '?' + new URLSearchParams({ ...params, appid: key });
+  let res;
+  try {
+    res = await fetch(url, { signal: AbortSignal.timeout(8000) });   // never hang
+  } catch (err) {
+    console.error('Weather request failed (' + err.name + ')');      // NOT the url: it has the key
+    throw new WeatherUnavailableError();
+  }
+  if (!res.ok) { console.error('Weather answered ' + res.status); throw new WeatherUnavailableError(); }
+  return res.json();
+}
+
+export async function findCity(text) {                      // "Austin, TX, US" → one place, or null
+  const [place] = await callOpenWeather('/geo/1.0/direct', { q: text, limit: '1' });
+  return place ? { name: place.name, region: place.state, country: place.country, lat: place.lat, lon: place.lon } : null;
+}
+
+const cache = new Map();                                     // weather barely changes in 10 minutes
+export async function currentWeather(loc) {
+  const key = loc.lat.toFixed(2) + ',' + loc.lon.toFixed(2);
+  const hit = cache.get(key);
+  if (hit && Date.now() - hit.at < 10 * 60_000) return hit.weather;
+  const data = await callOpenWeather('/data/2.5/weather', { lat: loc.lat, lon: loc.lon, units: 'imperial' });
+  const weather = {                                          // only what the site needs
+    tempF: Math.round(data.main.temp),
+    tempC: Math.round((data.main.temp - 32) * 5 / 9),
+    condition: data.weather[0].main,
+    description: data.weather[0].description,
+  };
+  cache.set(key, { at: Date.now(), weather });
+  return weather;
+}
+
+// routes/weather.js (app.use('/api/weather', weatherRouter))
+router.use(requireAuth);
+const limiter = rateLimit({ windowMs: 60_000, limit: 10, keyGenerator: (req) => req.user.sub });
+
+router.put('/location', limiter, async (req, res) => {
+  const city = typeof req.body.city === 'string' ? req.body.city.trim() : '';
+  if (!city || city.length > 100 || !/^[\\p{L}\\p{M} .,'’-]+$/u.test(city)) {
+    return res.status(400).json({ error: 'Type a city, like "Austin, TX, US"' });   // checked BEFORE calling out
+  }
+  try {
+    const place = await findCity(city);
+    if (!place) return res.status(400).json({ error: 'City not found' });
+    await User.updateOne({ _id: req.user.sub }, { location: place });              // only your own account
+    res.json({ location: { name: place.name, region: place.region, country: place.country } });
+  } catch (err) {
+    if (err instanceof WeatherUnavailableError) return res.status(503).json({ error: err.message });
+    throw err;
+  }
+});
+
+router.get('/', async (req, res) => {
+  const user = await User.findById(req.user.sub).select('location');
+  if (!user?.location) return res.status(404).json({ error: 'No city set. Choose one in Settings.' });
+  try {
+    res.json({ location: { name: user.location.name }, ...(await currentWeather(user.location)) });
+  } catch (err) {
+    if (err instanceof WeatherUnavailableError) return res.status(503).json({ error: err.message });
+    throw err;
+  }
+});
+
+// tests: fake the outside service, never call it
+import { jest } from '@jest/globals';
+jest.spyOn(globalThis, 'fetch').mockImplementation(async (url) =>
+  new Response(JSON.stringify(fakeAnswerFor(new URL(url))), { status: 200 }));`,
   },
   {
     title: 'Test the API with Jest + Supertest',
@@ -771,7 +857,7 @@ export default function EntryPage() {
     prompt:
       'Wire the sidebar search box to GET /api/entries/search. Wait until I stop typing for 300 ms, cancel any older request that is still running, and show Searching…, an error with Retry, "No results", or the results best match first with their topic. Say when they are only partial matches.',
     notes:
-      'This is what turns Step 09 (search on the server) into real search on screen. Three pieces work together: (1) useDebouncedValue waits for a pause; (2) useLoad is keyed on the search text, so a new search aborts the old fetch with AbortController and a slow old response can never overwrite newer results; (3) the API answers { mode, results }: "ranked" = whole-word text-index match sorted by score, "partial" = the contains-match fallback. Esc clears the box. Because the panel lives in the layout (Step 16), the search survives moving between pages.',
+      'This is what turns Step 09 (search on the server) into real search on screen. Three pieces work together: (1) useDebouncedValue waits for a pause; (2) useLoad is keyed on the search text, so a new search aborts the old fetch with AbortController and a slow old response can never overwrite newer results; (3) the API answers { mode, results }: "ranked" = whole-word text-index match sorted by score, "partial" = the contains-match fallback. Esc clears the box. Because the panel lives in the layout (Step 17), the search survives moving between pages.',
     code: `// 1. Wait until typing pauses
 export function useDebouncedValue<T>(value: T, delay = 300): T {
   const [debounced, setDebounced] = useState(value);
@@ -851,6 +937,8 @@ services:
         sync: false              # typed into the dashboard, never committed
       - key: CLIENT_URL
         sync: false              # your exact Vercel URL
+      - key: OPENWEATHER_API_KEY
+        sync: false              # third-party key: server only (Step 12)
 
 # Render: New + → Blueprint → pick the repo → fill the sync:false values → Apply`,
   },

@@ -34,3 +34,6 @@ services:
       # Set to the Vercel URL once the site is deployed.
       - key: CLIENT_URL
         sync: false
+      # OpenWeatherMap key for the weather in Settings. Only the API uses it; never put it in the website.
+      - key: OPENWEATHER_API_KEY
+        sync: false

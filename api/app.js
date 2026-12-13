@@ -6,6 +6,7 @@ import authRouter from './routes/auth.js';
 import topicsRouter from './routes/topics.js';
 import entriesRouter from './routes/entries.js';
 import publicRouter from './routes/public.js';
+import weatherRouter from './routes/weather.js';
 
 // Builds the Express app without connecting to MongoDB or listening on a port,
 // so tests can import it and send requests straight to it with Supertest.
@@ -62,6 +63,7 @@ app.use('/api/topics', topicsRouter);
 app.use('/api/entries', entriesRouter);
 // Read-only routes for guests: no login, showcase vault only.
 app.use('/api/public', publicRouter);
+app.use('/api/weather', weatherRouter);
 
 app.use((req, res) => {
   res.status(404).json({ error: 'Not found' });

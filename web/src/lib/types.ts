@@ -55,3 +55,21 @@ export type EntryInput = {
 };
 
 export const LANGUAGES = ["js", "jsx", "ts", "tsx", "astro", "html", "css", "json", "bash", "text"];
+
+/** The city chosen in Settings, as the weather service matched it. */
+export type WeatherLocation = { name: string; region: string | null; country: string | null };
+
+/** Current weather for the saved city (from GET /api/weather). */
+export type Weather = {
+  location: WeatherLocation;
+  tempF: number;
+  tempC: number;
+  feelsLikeF: number;
+  feelsLikeC: number;
+  condition: string;
+  description: string;
+  isDay: boolean;
+  humidity: number | null;
+  windMph: number | null;
+  observedAt: string | null;
+};
